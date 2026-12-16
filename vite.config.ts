@@ -8,6 +8,7 @@ const useHttps = nodeProcess?.env?.HTTPS === '1';
 export const PWA_WORKBOX_GLOB_PATTERNS = ['**/*.{js,css,html,svg,png,woff2,woff}'];
 
 export default defineConfig({
+  base: './',
   plugins: [
     ...(useHttps ? [basicSsl()] : []),
     VitePWA({
@@ -24,7 +25,8 @@ export default defineConfig({
         orientation: 'any',
         background_color: '#000000',
         theme_color: '#000000',
-        start_url: '/',
+        start_url: './',
+        scope: './',
         icons: [
           {
             src: 'icons/icon-192.svg',
