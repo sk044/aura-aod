@@ -1,0 +1,43 @@
+import { defineConfig } from 'vitest/config';
+import { VitePWA } from 'vite-plugin-pwa';
+import basicSsl from '@vitejs/plugin-basic-ssl';
+
+const useHttps = process.env.HTTPS === '1';
+
+export default defineConfig({
+  plugins: [
+    ...(useHttps ? [basicSsl()] : []),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['icons/icon-192.svg', 'icons/icon-512.svg'],
+      manifest: {
+        name: 'Aura AOD',
+        short_name: 'Aura',
+        description: 'Always-On Display clock with live OLED music visualizers',
+        display: 'fullscreen',
+        orientation: 'any',
+        background_color: '#000000',
+        theme_color: '#000000',
+        start_url: '/',
+        icons: [
+          {
+            src: 'icons/icon-192.svg',
+            sizes: '192x192',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
+          },
+          {
+            src: 'icons/icon-512.svg',
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
+          },
+        ],
+      },
+    }),
+  ],
+  test: {
+    environment: 'jsdom',
+    globals: false,
+  },
+});
