@@ -2,7 +2,8 @@ import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
-const useHttps = process.env.HTTPS === '1';
+const nodeProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+const useHttps = nodeProcess?.env?.HTTPS === '1';
 
 export default defineConfig({
   plugins: [
