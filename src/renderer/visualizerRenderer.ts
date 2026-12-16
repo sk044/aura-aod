@@ -8,6 +8,7 @@ import {
   attachContextRecovery,
   computeViewportGeometry,
   linkProgram,
+  runContextRestore,
   type ViewportGeometry,
 } from './webglUtils';
 
@@ -40,6 +41,7 @@ interface BorderUniforms {
 interface FerroUniforms {
   uPrevTex: WebGLUniformLocation | null;
   uResolution: WebGLUniformLocation | null;
+  uSanctuary: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
   uBass: WebGLUniformLocation | null;
   uMid: WebGLUniformLocation | null;
@@ -131,11 +133,16 @@ export class VisualizerRenderer {
         });
         if (!restored) return;
         this.gl = restored;
-        this.initResources();
-        this.applyCanvasSize();
-        this.rebuildPingPong();
-        this.contextLost = false;
-        options.onContextRestored?.();
+        runContextRestore(
+          restored,
+          () => {
+            this.initResources();
+            this.applyCanvasSize();
+            this.rebuildPingPong();
+            this.contextLost = false;
+          },
+          options.onContextRestored,
+        );
       },
     );
   }
@@ -163,6 +170,7 @@ export class VisualizerRenderer {
     this.ferroLocs = {
       uPrevTex: gl.getUniformLocation(this.ferroProg, 'uPrevTex'),
       uResolution: gl.getUniformLocation(this.ferroProg, 'uResolution'),
+      uSanctuary: gl.getUniformLocation(this.ferroProg, 'uSanctuary'),
       uTime: gl.getUniformLocation(this.ferroProg, 'uTime'),
       uBass: gl.getUniformLocation(this.ferroProg, 'uBass'),
       uMid: gl.getUniformLocation(this.ferroProg, 'uMid'),
@@ -276,6 +284,7 @@ export class VisualizerRenderer {
       gl.bindTexture(gl.TEXTURE_2D, readFbo.tex);
       gl.uniform1i(this.ferroLocs.uPrevTex, 0);
       gl.uniform2f(this.ferroLocs.uResolution, pixelWidth, pixelHeight);
+      gl.uniform2f(this.ferroLocs.uSanctuary, sanctuaryRx, sanctuaryRy);
       gl.uniform1f(this.ferroLocs.uTime, timeSeconds);
       gl.uniform1f(this.ferroLocs.uBass, audio.bass);
       gl.uniform1f(this.ferroLocs.uMid, audio.mid);

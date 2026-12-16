@@ -26,8 +26,8 @@ export function computeViewportGeometry(
   const cornerCss = isPhoneSized ? Math.round(minCss * 0.115) : Math.round(minCss * 0.025);
   const cornerRadiusPx = Math.max(12, Math.round(cornerCss * dpr));
 
-  const sanctuaryRx = isLandscape ? 0.42 : 0.62;
-  const sanctuaryRy = isLandscape ? 0.46 : 0.24;
+  const sanctuaryRx = isLandscape ? 0.45 : 0.68;
+  const sanctuaryRy = isLandscape ? 0.46 : 0.26;
 
   return {
     pixelWidth,
@@ -121,4 +121,27 @@ export function attachContextRecovery(
     canvas.removeEventListener('webglcontextlost', handleLost);
     canvas.removeEventListener('webglcontextrestored', handleRestored);
   };
+}
+
+export function runContextRestore(
+  gl: Pick<WebGL2RenderingContext, 'isContextLost'>,
+  rebuild: () => void,
+  onRestored?: () => void,
+): boolean {
+  if (gl.isContextLost()) {
+    return false;
+  }
+  try {
+    rebuild();
+  } catch (err) {
+    if (gl.isContextLost()) {
+      return false;
+    }
+    throw err;
+  }
+  if (gl.isContextLost()) {
+    return false;
+  }
+  onRestored?.();
+  return true;
 }

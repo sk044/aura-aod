@@ -8,11 +8,12 @@ export class WakeLockManager {
   private readonly doc: Document | undefined;
 
   private sentinel: WakeLockSentinel | null = null;
+  private inFlight: Promise<boolean> | null = null;
   private desired = false;
 
   private readonly handleVisibilityChange = (): void => {
     if (this.desired && this.doc?.visibilityState === 'visible') {
-      if (!this.sentinel || this.sentinel.released) {
+      if (!this.active) {
         void this.acquire();
       }
     }
@@ -33,23 +34,48 @@ export class WakeLockManager {
     return this.sentinel !== null && !this.sentinel.released;
   }
 
-  async acquire(): Promise<boolean> {
+  acquire(): Promise<boolean> {
     this.desired = true;
+    if (this.active) {
+      return Promise.resolve(true);
+    }
+    if (this.inFlight) {
+      return this.inFlight;
+    }
     if (!this.wakeLockApi || typeof this.wakeLockApi.request !== 'function') {
-      return false;
+      return Promise.resolve(false);
     }
-    try {
-      const sentinel = await this.wakeLockApi.request('screen');
-      this.sentinel = sentinel;
-      sentinel.addEventListener?.('release', () => {
-        if (this.sentinel === sentinel) {
-          this.sentinel = null;
+
+    let req!: Promise<boolean>;
+    req = (async (): Promise<boolean> => {
+      try {
+        const sentinel = await this.wakeLockApi!.request('screen');
+        if (!this.desired) {
+          try {
+            await sentinel.release();
+          } catch {
+            // Ignore
+          }
+          return false;
         }
-      });
-      return true;
-    } catch {
-      return false;
-    }
+        this.sentinel = sentinel;
+        sentinel.addEventListener?.('release', () => {
+          if (this.sentinel === sentinel) {
+            this.sentinel = null;
+          }
+        });
+        return true;
+      } catch {
+        return false;
+      } finally {
+        if (this.inFlight === req) {
+          this.inFlight = null;
+        }
+      }
+    })();
+
+    this.inFlight = req;
+    return req;
   }
 
   async release(): Promise<void> {

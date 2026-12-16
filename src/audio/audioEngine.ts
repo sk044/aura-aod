@@ -38,13 +38,28 @@ function getDefaultAudioContext(): AudioContext {
   return new Ctor();
 }
 
+function stopStreamTracks(stream: MediaStream | null | undefined): void {
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
+    try {
+      track.stop();
+    } catch {
+      // Ignore
+    }
+  }
+}
+
 export class AudioEngine {
   private readonly events: AudioEngineEvents;
   private readonly deps: AudioEngineDeps;
 
   private _mode: AudioSourceMode = 'idle';
+  private disposed = false;
+  private captureSeq = 0;
+
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
+  private silentGain: GainNode | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private activeStream: MediaStream | null = null;
   private trackedAudioTrack: MediaStreamTrack | null = null;
@@ -78,7 +93,7 @@ export class AudioEngine {
     }
   }
 
-  private async ensureContext(): Promise<AudioContext> {
+  private ensureContextSync(): AudioContext {
     if (!this.audioCtx) {
       this.audioCtx = this.deps.createAudioContext
         ? this.deps.createAudioContext()
@@ -89,7 +104,7 @@ export class AudioEngine {
       });
     }
     if (this.audioCtx.state === 'suspended') {
-      await this.audioCtx.resume();
+      void this.audioCtx.resume().catch(() => {});
     }
     return this.audioCtx;
   }
@@ -115,14 +130,16 @@ export class AudioEngine {
       }
       this.analyser = null;
     }
-    if (this.activeStream) {
-      for (const track of this.activeStream.getTracks()) {
-        try {
-          track.stop();
-        } catch {
-          // Ignore
-        }
+    if (this.silentGain) {
+      try {
+        this.silentGain.disconnect();
+      } catch {
+        // Ignore
       }
+      this.silentGain = null;
+    }
+    if (this.activeStream) {
+      stopStreamTracks(this.activeStream);
       this.activeStream = null;
     }
   }
@@ -135,10 +152,21 @@ export class AudioEngine {
     const source = ctx.createMediaStreamSource(stream);
     source.connect(analyser);
 
+    // Keep graph active on WebKit/Safari without audible feedback via zero-gain termination
+    let silentGain: GainNode | null = null;
+    if (typeof ctx.createGain === 'function' && ctx.destination) {
+      silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+      analyser.connect(silentGain);
+      silentGain.connect(ctx.destination);
+    }
+
     this.activeStream = stream;
     this.analyser = analyser;
+    this.silentGain = silentGain;
     this.sourceNode = source;
     this.bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    this.signal.resetNoiseFloor();
 
     const audioTrack = stream.getAudioTracks()[0] ?? null;
     if (audioTrack) {
@@ -150,25 +178,44 @@ export class AudioEngine {
   }
 
   async startMic(): Promise<boolean> {
+    if (this.disposed) return false;
     const md = this.getMediaDevices();
     if (!md || typeof md.getUserMedia !== 'function') {
       this.events.onError?.('Microphone capture requires HTTPS and a supported browser.');
       return false;
     }
 
+    const seq = ++this.captureSeq;
+    let ctx: AudioContext;
     try {
-      const stream = await md.getUserMedia({
+      ctx = this.ensureContextSync();
+    } catch {
+      this.events.onError?.('Could not initialize Web Audio.');
+      return false;
+    }
+
+    let acquiredStream: MediaStream | null = null;
+    try {
+      acquiredStream = await md.getUserMedia({
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
         },
       });
+      if (this.disposed || seq !== this.captureSeq) {
+        stopStreamTracks(acquiredStream);
+        return false;
+      }
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
       this.cleanupStream();
-      const ctx = await this.ensureContext();
-      this.attachStream(ctx, stream, 'mic');
+      this.attachStream(ctx, acquiredStream, 'mic');
+      acquiredStream = null;
       return true;
     } catch (err) {
+      stopStreamTracks(acquiredStream);
       const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         this.events.onError?.('Microphone permission denied — allow mic access to visualize audio.');
@@ -177,27 +224,42 @@ export class AudioEngine {
       } else {
         this.events.onError?.('Could not start microphone capture.');
       }
-      this.stop();
       return false;
     }
   }
 
   async startTabAudio(): Promise<boolean> {
+    if (this.disposed) return false;
     const md = this.getMediaDevices();
     if (!md || typeof md.getDisplayMedia !== 'function') {
       this.events.onError?.('Tab audio capture is only supported on desktop Chrome/Edge.');
       return false;
     }
 
+    const seq = ++this.captureSeq;
+    let ctx: AudioContext;
     try {
-      const stream = await md.getDisplayMedia({ video: true, audio: true });
-      const audioTracks = stream.getAudioTracks();
-      const videoTracks = stream.getVideoTracks();
+      ctx = this.ensureContextSync();
+    } catch {
+      this.events.onError?.('Could not initialize Web Audio.');
+      return false;
+    }
+
+    let acquiredStream: MediaStream | null = null;
+    try {
+      acquiredStream = await md.getDisplayMedia({ video: true, audio: true });
+      if (this.disposed || seq !== this.captureSeq) {
+        stopStreamTracks(acquiredStream);
+        return false;
+      }
+
+      const audioTracks = acquiredStream.getAudioTracks();
+      const videoTracks = acquiredStream.getVideoTracks();
 
       if (audioTracks.length === 0) {
-        for (const t of stream.getTracks()) t.stop();
+        stopStreamTracks(acquiredStream);
+        acquiredStream = null;
         this.events.onError?.('No audio track detected — check "Share audio" in the picker.');
-        this.stop();
         return false;
       }
 
@@ -210,23 +272,27 @@ export class AudioEngine {
         }
       }
 
-      this.cleanupStream();
-      const ctx = await this.ensureContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
       const audioOnlyStream =
-        typeof MediaStream !== 'undefined' ? new MediaStream(audioTracks) : stream;
+        typeof MediaStream !== 'undefined' ? new MediaStream(audioTracks) : acquiredStream;
+      this.cleanupStream();
       this.attachStream(ctx, audioOnlyStream, 'tab');
+      acquiredStream = null;
       return true;
     } catch (err) {
+      stopStreamTracks(acquiredStream);
       const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
       if (name !== 'NotAllowedError' && name !== 'AbortError') {
         this.events.onError?.('Could not start tab/system audio capture.');
       }
-      this.stop();
       return false;
     }
   }
 
   stop(): void {
+    this.captureSeq++;
     this.cleanupStream();
     this.setMode('idle');
   }
@@ -240,6 +306,7 @@ export class AudioEngine {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stop();
     if (this.audioCtx) {
       const ctx = this.audioCtx;

@@ -5,12 +5,17 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 const nodeProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
 const useHttps = nodeProcess?.env?.HTTPS === '1';
 
+export const PWA_WORKBOX_GLOB_PATTERNS = ['**/*.{js,css,html,svg,png,woff2,woff}'];
+
 export default defineConfig({
   plugins: [
     ...(useHttps ? [basicSsl()] : []),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icons/icon-192.svg', 'icons/icon-512.svg'],
+      workbox: {
+        globPatterns: PWA_WORKBOX_GLOB_PATTERNS,
+      },
       manifest: {
         name: 'Aura AOD',
         short_name: 'Aura',

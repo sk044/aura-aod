@@ -43,6 +43,20 @@ describe('SignalProcessor', () => {
     expect(active.isSilent).toBe(false);
   });
 
+  it('suppresses louder steady fan hum (>= 70/255) without deadlocking the noise floor', () => {
+    const proc = new SignalProcessor({ sampleRate: 48000, fftSize: 1024 });
+    const loudHum = makeBins(512, () => 70);
+    let last = proc.update(loudHum, 0.1, 1.0);
+    for (let i = 0; i < 80; i++) last = proc.update(loudHum, 0.1, 1.0);
+    expect(last.energy).toBeLessThan(0.08);
+    expect(last.isSilent).toBe(true);
+
+    const musicOverLoudHum = makeBins(512, (b) => (b >= 1 && b <= 40 ? 220 : 70));
+    const active = proc.update(musicOverLoudHum, 1 / 60, 1.0);
+    expect(active.energy).toBeGreaterThan(0.35);
+    expect(active.isSilent).toBe(false);
+  });
+
   it('decays smoothly back to zero energy over ~1.2s when music stops', () => {
     const proc = new SignalProcessor({ sampleRate: 48000, fftSize: 1024 });
     const loud = makeBins(512, (b) => (b <= 120 ? 220 : 80));

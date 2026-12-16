@@ -34,4 +34,47 @@ describe('WakeLockManager', () => {
     expect(request).toHaveBeenCalledTimes(2);
     mgr.dispose();
   });
+
+  it('deduplicates concurrent and redundant acquire() calls without leaking sentinels', async () => {
+    const sentinel = { released: false, release: vi.fn(async () => {}), addEventListener: vi.fn() };
+    const request = vi.fn(async () => sentinel as unknown as WakeLockSentinel);
+    const mgr = new WakeLockManager({
+      wakeLock: { request } as unknown as WakeLock,
+      doc: document,
+    });
+
+    const [a, b] = await Promise.all([mgr.acquire(), mgr.acquire()]);
+    const c = await mgr.acquire();
+    expect([a, b, c]).toEqual([true, true, true]);
+    expect(request).toHaveBeenCalledTimes(1);
+    mgr.dispose();
+  });
+
+  it('immediately releases sentinel if release() is called while acquire() is in flight', async () => {
+    let resolveReq!: (s: WakeLockSentinel) => void;
+    const sentinel = {
+      released: false,
+      release: vi.fn(async () => {
+        sentinel.released = true;
+      }),
+      addEventListener: vi.fn(),
+    };
+    const request = vi.fn(
+      () =>
+        new Promise<WakeLockSentinel>((res) => {
+          resolveReq = res;
+        }),
+    );
+    const mgr = new WakeLockManager({
+      wakeLock: { request } as unknown as WakeLock,
+      doc: document,
+    });
+
+    const pending = mgr.acquire();
+    await mgr.release();
+    resolveReq(sentinel as unknown as WakeLockSentinel);
+    expect(await pending).toBe(false);
+    expect(sentinel.release).toHaveBeenCalledTimes(1);
+    expect(mgr.active).toBe(false);
+  });
 });

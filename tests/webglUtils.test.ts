@@ -4,7 +4,9 @@ import {
   advanceCrossFade,
   compileShader,
   attachContextRecovery,
+  runContextRestore,
 } from '../src/renderer/webglUtils';
+import { FERROFLUID_TRAIL_FRAG } from '../src/shaders/ferrofluidFrag';
 
 describe('webglUtils', () => {
   it('caps DPR at 2 and computes rounded corners + sanctuary radii for landscape phone, portrait phone, and desktop', () => {
@@ -63,5 +65,26 @@ describe('webglUtils', () => {
     detach();
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(onRestored).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses uSanctuary in FERROFLUID_TRAIL_FRAG and keeps landscape/portrait sanctuary outside clock', () => {
+    expect(FERROFLUID_TRAIL_FRAG).toContain('uniform vec2 uSanctuary;');
+    expect(FERROFLUID_TRAIL_FRAG).toMatch(/uSanctuary/);
+    const port = computeViewportGeometry(412, 915, 3);
+    expect(port.sanctuaryRx).toBeGreaterThanOrEqual(0.68);
+  });
+
+  it('swallows restore throw if WebGL context drops again mid-restore via runContextRestore', () => {
+    const gl = { isContextLost: vi.fn(() => true) } as unknown as WebGL2RenderingContext;
+    const onRestored = vi.fn();
+    const ok = runContextRestore(
+      gl,
+      () => {
+        throw new Error('Shader compilation failed during lost context');
+      },
+      onRestored,
+    );
+    expect(ok).toBe(false);
+    expect(onRestored).not.toHaveBeenCalled();
   });
 });

@@ -36,16 +36,26 @@ function createMockAudioEnv(opts?: { displayAudioTracks?: number; rejectMic?: Er
     fftSize: 0,
     smoothingTimeConstant: 0,
     frequencyBinCount: 512,
-    getByteFrequencyData: vi.fn((arr: Uint8Array) => arr.fill(0)),
+    getByteFrequencyData: vi.fn((arr: Uint8Array): void => {
+      arr.fill(0);
+    }),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+  };
+  const gainNode = {
+    gain: { value: 1 },
+    connect: vi.fn(),
     disconnect: vi.fn(),
   };
   const sourceNode = { connect: vi.fn(), disconnect: vi.fn() };
   const audioCtx = {
     sampleRate: 48000,
     state: 'running',
+    destination: { kind: 'destination' },
     resume: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     createAnalyser: vi.fn(() => analyser),
+    createGain: vi.fn(() => gainNode),
     createMediaStreamSource: vi.fn(() => sourceNode),
   };
 
@@ -59,6 +69,8 @@ function createMockAudioEnv(opts?: { displayAudioTracks?: number; rejectMic?: Er
     stopAudio,
     stopVideo,
     analyser,
+    gainNode,
+    audioCtx,
     triggerTrackEnded: () => endedHandler?.(),
   };
 }
@@ -122,5 +134,90 @@ describe('AudioEngine', () => {
     expect(await engine.startMic()).toBe(false);
     expect(engine.mode).toBe('idle');
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/microphone/i));
+  });
+
+  it('creates AudioContext before awaiting media prompt and connects analyser via zero-gain node to destination', async () => {
+    const order: string[] = [];
+    const env = createMockAudioEnv();
+    const deps = {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => {
+          order.push('getUserMedia');
+          return env.getUserMedia();
+        }),
+        getDisplayMedia: env.getDisplayMedia,
+      },
+      createAudioContext: () => {
+        order.push('createAudioContext');
+        return env.audioCtx;
+      },
+    };
+    const engine = new AudioEngine({}, deps as never);
+    expect(await engine.startMic()).toBe(true);
+    expect(order[0]).toBe('createAudioContext');
+    expect(env.gainNode.gain.value).toBe(0);
+    expect(env.analyser.connect).toHaveBeenCalledWith(env.gainNode);
+    expect(env.gainNode.connect).toHaveBeenCalledWith(env.audioCtx.destination);
+  });
+
+  it('preserves active mic stream when user cancels Tab picker and stops newly acquired tracks on error', async () => {
+    const env = createMockAudioEnv();
+    const cancelErr = Object.assign(new Error('Cancelled'), { name: 'AbortError' });
+    env.getDisplayMedia.mockRejectedValueOnce(cancelErr);
+    const engine = new AudioEngine({}, env.deps as never);
+
+    expect(await engine.startMic()).toBe(true);
+    expect(await engine.startTabAudio()).toBe(false);
+    expect(engine.mode).toBe('mic');
+    expect(env.stopAudio).not.toHaveBeenCalled();
+
+    // If attachStream/createMediaStreamSource throws after acquiring a new stream, stop its tracks!
+    env.audioCtx.createMediaStreamSource.mockImplementationOnce(() => {
+      throw new Error('Context failed');
+    });
+    expect(await engine.startTabAudio()).toBe(false);
+    expect(env.stopAudio).toHaveBeenCalled();
+    expect(env.stopVideo).toHaveBeenCalled();
+  });
+
+  it('stops stale stream if dispose() is called while getUserMedia is pending', async () => {
+    const env = createMockAudioEnv();
+    let resolveStream!: (s: unknown) => void;
+    env.getUserMedia.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveStream = res;
+        }) as never,
+    );
+    const engine = new AudioEngine({}, env.deps as never);
+    const pending = engine.startMic();
+    engine.dispose();
+    const stream = await createMockAudioEnv().getUserMedia();
+    const stopSpy = stream.getTracks()[0].stop;
+    resolveStream(stream);
+    expect(await pending).toBe(false);
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+    expect(engine.mode).toBe('idle');
+  });
+
+  it('resets learned noise floor when switching from noisy mic to clean tab audio', async () => {
+    const env = createMockAudioEnv();
+    env.analyser.getByteFrequencyData.mockImplementation((arr: Uint8Array): void => {
+      arr.fill(60);
+    });
+    const engine = new AudioEngine({}, env.deps as never);
+    expect(await engine.startMic()).toBe(true);
+    let lastHum = engine.sample(0.1, 1.0);
+    for (let i = 0; i < 80; i++) lastHum = engine.sample(0.1, 1.0);
+    expect(lastHum.isSilent).toBe(true);
+
+    // Switch to clean tab audio with quiet 55/255 music (would be muted if old 60/255 floor persisted)
+    env.analyser.getByteFrequencyData.mockImplementation((arr: Uint8Array) => {
+      arr.fill(0);
+      for (let b = 1; b <= 30; b++) arr[b] = 55;
+    });
+    expect(await engine.startTabAudio()).toBe(true);
+    const m = engine.sample(1 / 60, 1.0);
+    expect(m.energy).toBeGreaterThan(0.15);
   });
 });

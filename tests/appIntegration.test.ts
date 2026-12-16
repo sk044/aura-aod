@@ -21,4 +21,23 @@ describe('bootstrapApp', () => {
     expect(document.querySelector('.clock-hours')?.textContent).toMatch(/^\d{1,2}$/);
     app.dispose();
   });
+
+  it('requests Screen Wake Lock on startup for zero-tap docked AOD use', () => {
+    document.body.innerHTML = `
+      <canvas id="viz-canvas"></canvas>
+      <div id="clock-root"></div>
+      <div id="hud-root"></div>
+      <div id="fallback-root"></div>
+    `;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const request = vi.fn(async () => ({ released: false, release: vi.fn(), addEventListener: vi.fn() }));
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: { request },
+      configurable: true,
+    });
+
+    const app = bootstrapApp(document);
+    expect(request).toHaveBeenCalledWith('screen');
+    app.dispose();
+  });
 });

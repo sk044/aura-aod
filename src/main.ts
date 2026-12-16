@@ -134,12 +134,15 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
   };
 
   const handleFirstGesture = (): void => {
-    void wakeLock.acquire();
+    if (!wakeLock.active) {
+      void wakeLock.acquire();
+    }
   };
 
   window.addEventListener('resize', handleResize);
   window.addEventListener('orientationchange', handleResize);
   rootDoc.addEventListener('pointerdown', handleFirstGesture, { once: true });
+  void wakeLock.acquire();
   handleResize();
 
   let disposed = false;

@@ -47,6 +47,9 @@ export class SignalProcessor {
   private floorBass = 0;
   private floorMid = 0;
   private floorTreble = 0;
+  private prevRawBass = 0;
+  private prevRawMid = 0;
+  private prevRawTreble = 0;
 
   private agcPeak = 0.55;
 
@@ -62,11 +65,18 @@ export class SignalProcessor {
     this.fftSize = config?.fftSize ?? DEFAULT_CONFIG.fftSize;
   }
 
-  reset(): void {
+  resetNoiseFloor(): void {
     this.floorBass = 0;
     this.floorMid = 0;
     this.floorTreble = 0;
+    this.prevRawBass = 0;
+    this.prevRawMid = 0;
+    this.prevRawTreble = 0;
     this.agcPeak = 0.55;
+  }
+
+  reset(): void {
+    this.resetNoiseFloor();
     this.smoothBass = 0;
     this.smoothMid = 0;
     this.smoothTreble = 0;
@@ -118,23 +128,27 @@ export class SignalProcessor {
     const rawMid = averageRange(bins, bMidStart, bMidEnd);
     const rawTreble = averageRange(bins, bTrebStart, bTrebEnd);
 
-    // Adaptive noise floor: rises slowly toward steady ambient hum (tau ~1.5s), drops fast on true silence
+    // Adaptive noise floor: adapts toward steady low-variance ambient hum (even >= 0.165),
+    // drops fast when signal falls below floor, and holds steady during dynamic musical transients
     const floorRise = 1 - Math.exp(-dt / 1.4);
     const floorDrop = 1 - Math.exp(-dt / 0.25);
 
-    const updateFloor = (floor: number, raw: number): number => {
+    const updateFloor = (floor: number, raw: number, prevRaw: number): number => {
       if (raw < floor) return floor + (raw - floor) * floorDrop;
-      // Only adapt upward when signal is modest/ambient (< 0.28) so loud music isn't eaten as noise
-      const target = Math.min(raw, 0.28);
-      if (raw <= floor + 0.16) {
+      const isSteady = Math.abs(raw - prevRaw) < 0.04;
+      const target = Math.min(raw, 0.45);
+      if (isSteady && target > floor) {
         return floor + (target - floor) * floorRise;
       }
       return floor;
     };
 
-    this.floorBass = updateFloor(this.floorBass, rawBass);
-    this.floorMid = updateFloor(this.floorMid, rawMid);
-    this.floorTreble = updateFloor(this.floorTreble, rawTreble);
+    this.floorBass = updateFloor(this.floorBass, rawBass, this.prevRawBass);
+    this.floorMid = updateFloor(this.floorMid, rawMid, this.prevRawMid);
+    this.floorTreble = updateFloor(this.floorTreble, rawTreble, this.prevRawTreble);
+    this.prevRawBass = rawBass;
+    this.prevRawMid = rawMid;
+    this.prevRawTreble = rawTreble;
 
     const margin = 0.015;
     const cleanBass = Math.max(0, rawBass - this.floorBass - margin);
