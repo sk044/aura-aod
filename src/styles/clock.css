@@ -1,0 +1,73 @@
+.clock-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  transition: opacity 0.35s ease;
+}
+
+.clock-time {
+  font-family: 'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+  font-size: clamp(4.2rem, min(33dvh, 21vw), 12.2rem);
+  font-weight: 700;
+  line-height: 0.88;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.92));
+}
+
+.clock-hours {
+  background: linear-gradient(155deg, #e0f4ff 0%, #7dd3fc 52%, #60a5fa 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.clock-colon {
+  font-size: 0.76em;
+  color: rgba(255, 255, 255, 0.52);
+  margin: 0 0.03em;
+  transform: translateY(-0.07em);
+  will-change: opacity;
+}
+
+.clock-minutes {
+  background: linear-gradient(155deg, #f3e8ff 0%, #c084fc 52%, #e879f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.clock-date-pill {
+  position: absolute;
+  top: -0.85rem;
+  right: -0.7rem;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-size: clamp(0.66rem, min(2.4dvh, 2vw), 0.92rem);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  white-space: nowrap;
+}
+
+@media (orientation: portrait) {
+  .clock-time {
+    font-size: clamp(3.6rem, min(15dvh, 24vw), 7.5rem);
+  }
+
+  .clock-date-pill {
+    top: -1.65rem;
+    right: 50%;
+    transform: translateX(50%);
+  }
+}
