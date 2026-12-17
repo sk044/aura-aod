@@ -1,9 +1,15 @@
-export type VisualizerMode = 'border-grain' | 'ferrofluid';
+export type VisualizerMode =
+  | 'border-grain'
+  | 'liquid-vortex'
+  | 'radial-prism'
+  | 'particle-storm';
+export type MoodMode = 'auto' | 'cyber' | 'solar' | 'aurora' | 'ultraviolet';
 export type BrightnessLevel = 1 | 0.65 | 0.35;
 export type ClockFormat = '24h' | '12h';
 
 export interface AppPreferences {
   visualizer: VisualizerMode;
+  mood: MoodMode;
   sensitivity: number;
   brightness: BrightnessLevel;
   clockFormat: ClockFormat;
@@ -16,12 +22,25 @@ export const MAX_SENSITIVITY = 2.5;
 
 export const DEFAULT_PREFERENCES: Readonly<AppPreferences> = Object.freeze({
   visualizer: 'border-grain',
+  mood: 'auto',
   sensitivity: 1.0,
   brightness: 1,
   clockFormat: '24h',
 });
 
-const VALID_VISUALIZERS: ReadonlySet<string> = new Set(['border-grain', 'ferrofluid']);
+const VALID_VISUALIZERS: ReadonlySet<string> = new Set([
+  'border-grain',
+  'liquid-vortex',
+  'radial-prism',
+  'particle-storm',
+]);
+const VALID_MOODS: ReadonlySet<string> = new Set([
+  'auto',
+  'cyber',
+  'solar',
+  'aurora',
+  'ultraviolet',
+]);
 const VALID_BRIGHTNESS: ReadonlySet<number> = new Set([1, 0.65, 0.35]);
 const VALID_CLOCK_FORMATS: ReadonlySet<string> = new Set(['24h', '12h']);
 
@@ -31,10 +50,17 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
   }
   const obj = raw as Record<string, unknown>;
 
-  const visualizer: VisualizerMode =
-    typeof obj.visualizer === 'string' && VALID_VISUALIZERS.has(obj.visualizer)
-      ? (obj.visualizer as VisualizerMode)
-      : DEFAULT_PREFERENCES.visualizer;
+  let visualizer: VisualizerMode = DEFAULT_PREFERENCES.visualizer;
+  if (obj.visualizer === 'ferrofluid') {
+    visualizer = 'liquid-vortex';
+  } else if (typeof obj.visualizer === 'string' && VALID_VISUALIZERS.has(obj.visualizer)) {
+    visualizer = obj.visualizer as VisualizerMode;
+  }
+
+  const mood: MoodMode =
+    typeof obj.mood === 'string' && VALID_MOODS.has(obj.mood)
+      ? (obj.mood as MoodMode)
+      : DEFAULT_PREFERENCES.mood;
 
   const rawSens = obj.sensitivity;
   const sensitivity =
@@ -53,7 +79,7 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       ? (obj.clockFormat as ClockFormat)
       : DEFAULT_PREFERENCES.clockFormat;
 
-  return { visualizer, sensitivity, brightness, clockFormat };
+  return { visualizer, mood, sensitivity, brightness, clockFormat };
 }
 
 function getDefaultStorage(): Storage | undefined {
@@ -93,4 +119,11 @@ export function nextBrightness(current: BrightnessLevel): BrightnessLevel {
   if (current === 1) return 0.65;
   if (current === 0.65) return 0.35;
   return 1;
+}
+
+const MOOD_CYCLE: readonly MoodMode[] = ['auto', 'cyber', 'solar', 'aurora', 'ultraviolet'];
+
+export function nextMoodMode(current: MoodMode): MoodMode {
+  const idx = MOOD_CYCLE.indexOf(current);
+  return MOOD_CYCLE[(idx + 1) % MOOD_CYCLE.length];
 }
