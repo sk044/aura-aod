@@ -17,6 +17,10 @@ import { BORDER_GRAIN_FRAG } from '../src/shaders/borderGrainFrag';
 import { LIQUID_VORTEX_FRAG, FEEDBACK_BLIT_FRAG } from '../src/shaders/liquidVortexFrag';
 import { RADIAL_PRISM_FRAG } from '../src/shaders/radialPrismFrag';
 import { PARTICLE_STORM_FRAG } from '../src/shaders/particleStormFrag';
+import { SINGULARITY_FRAG } from '../src/shaders/singularityFrag';
+import { TESLA_ARC_FRAG } from '../src/shaders/teslaArcFrag';
+import { CYMATICS_FRAG } from '../src/shaders/cymaticsFrag';
+import { HORIZON_FRAG } from '../src/shaders/horizonFrag';
 
 describe('webglUtils', () => {
   it('caps DPR at 2 and computes rounded corners + sanctuary radii for landscape phone, portrait phone, and desktop', () => {
@@ -90,21 +94,42 @@ describe('webglUtils', () => {
     expect(onRestored).toHaveBeenCalledTimes(1);
   });
 
-  it('enforces V2 shader contracts (uAudioTex, uPalette[4], uSanctuary, uBeatPulse, 120Hz-safe decay, safe pow, and integrated flow phases)', () => {
-    for (const frag of [BORDER_GRAIN_FRAG, LIQUID_VORTEX_FRAG, RADIAL_PRISM_FRAG, PARTICLE_STORM_FRAG]) {
+  it('enforces V3 shader contracts across all 8 shaders (uAudioTex, uPalette[4], uSanctuary, uBeatPulse, 120Hz-safe decay, safe pow, and integrated flow phases)', () => {
+    const allDirectAndFb = [
+      BORDER_GRAIN_FRAG,
+      LIQUID_VORTEX_FRAG,
+      RADIAL_PRISM_FRAG,
+      PARTICLE_STORM_FRAG,
+      SINGULARITY_FRAG,
+      TESLA_ARC_FRAG,
+      CYMATICS_FRAG,
+      HORIZON_FRAG,
+    ];
+    for (const frag of allDirectAndFb) {
+      expect(frag).toContain('#version 300 es');
       expect(frag).toContain('uniform sampler2D uAudioTex;');
       expect(frag).toContain('uniform vec3 uPalette[4];');
       expect(frag).toContain('uniform vec2 uSanctuary;');
       expect(frag).toContain('uniform float uBeatPulse;');
       expect(frag).toContain('uniform float uFlowTime;');
       // Never multiply unbounded uTime directly by live audio metrics or alternating signs
-      expect(frag).not.toMatch(/uTime\s*\*\s*\([^)]*(?:uEnergy|uMid|uBass|uBeatPulse)/);
+      expect(frag).not.toMatch(/uTime\s*\*\s*\([^)]*(?:uEnergy|uMid|uBass|uBeatPulse|uTreble)/);
       expect(frag).not.toMatch(/uTime\s*\*\s*laneVel/);
       expect(frag).not.toMatch(/uTime\s*\*\s*\([^)]*\)\s*\*\s*swirlSign/);
+      // Never pass signed/potentially negative radial delta into GLSL pow(x, 2.0)
+      expect(frag).not.toMatch(/pow\(\s*\(r\s*-/);
     }
-    // Never pass signed/potentially negative radial delta into GLSL pow(x, 2.0)
-    expect(LIQUID_VORTEX_FRAG).not.toMatch(/pow\(\s*\(r\s*-/);
-    expect(RADIAL_PRISM_FRAG).not.toMatch(/pow\(\s*\(r\s*-/);
+    for (const directFrag of [
+      BORDER_GRAIN_FRAG,
+      RADIAL_PRISM_FRAG,
+      SINGULARITY_FRAG,
+      TESLA_ARC_FRAG,
+      CYMATICS_FRAG,
+      HORIZON_FRAG,
+    ]) {
+      expect(directFrag).toContain('uniform float uBrightness;');
+      expect(directFrag).toContain('uniform float uOpacity;');
+    }
 
     // Feedback shaders must not stack an unscaled per-frame decay factor on top of pow(..., uDt * 60.0)
     expect(LIQUID_VORTEX_FRAG).not.toContain('prev * 0.92');
