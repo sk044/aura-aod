@@ -10,6 +10,7 @@ uniform vec2 uResolution;
 uniform vec2 uSanctuary;
 uniform vec4 uShockwaves;
 uniform float uTime;
+uniform float uFlowTime;
 uniform float uBass;
 uniform float uMid;
 uniform float uTreble;
@@ -89,19 +90,22 @@ void main() {
       float ringR = 1.04 + age * 1.45;
       float fade = (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.06, age);
       float w = 0.022 + age * 0.025;
-      float rCh = exp(-pow((r - (ringR + 0.014)) / w, 2.0));
-      float gCh = exp(-pow((r - ringR) / w, 2.0));
-      float bCh = exp(-pow((r - (ringR - 0.014)) / w, 2.0));
+      float dr = (r - (ringR + 0.014)) / w;
+      float dg = (r - ringR) / w;
+      float db = (r - (ringR - 0.014)) / w;
+      float rCh = exp(-(dr * dr));
+      float gCh = exp(-(dg * dg));
+      float bCh = exp(-(db * db));
       vec3 ringBase = samplePalette(0.15 + float(i) * 0.25 + uTime * 0.08);
       col += vec3(rCh * (0.7 + ringBase.r * 0.5), gCh * (0.6 + ringBase.g * 0.6), bCh * (0.7 + ringBase.b * 0.6)) * fade * 0.72;
     }
   }
 
-  // 4. Deep warp starfield streaks streaming outward faster on music energy
+  // 4. Deep warp starfield streaks streaming smoothly outward via integrated uFlowTime
   float starLane = floor(normAng * 72.0);
   float laneFrac = abs(fract(normAng * 72.0) - 0.5) * 2.0;
   float seed = hash11(starLane * 13.37 + 4.1);
-  float travel = fract(seed + uTime * (0.12 + uEnergy * 0.34 + uBeatPulse * 0.14) * (0.6 + seed * 0.8));
+  float travel = fract(seed + uFlowTime * 0.24 * (0.6 + seed * 0.8));
   float starR = 1.06 + travel * 1.55;
   float streakLen = 0.06 + uEnergy * 0.14 + uBeatPulse * 0.08;
   float starMask = smoothstep(0.32, 0.0, laneFrac)

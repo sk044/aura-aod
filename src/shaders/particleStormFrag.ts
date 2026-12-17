@@ -10,6 +10,7 @@ uniform vec3 uPalette[4];
 uniform vec2 uResolution;
 uniform vec2 uSanctuary;
 uniform float uTime;
+uniform float uFlowTime;
 uniform float uDt;
 uniform float uBass;
 uniform float uMid;
@@ -71,8 +72,8 @@ void main() {
     float sp = texture(uAudioTex, vec2(binU, 0.25)).r;
 
     float laneDir = mod(fi, 2.0) < 0.5 ? 1.0 : -0.82;
-    float laneVel = (0.42 + seedA * 0.65) * (0.68 + uEnergy * 0.95 + sp * 0.85) * laneDir;
-    float theta = seedA * 6.2831853 + uTime * laneVel + uBeatCount * 0.08 * laneDir;
+    float baseSpeed = (0.42 + seedA * 0.65) * laneDir;
+    float theta = seedA * 6.2831853 + uFlowTime * baseSpeed + sp * 0.32 * laneDir + uBeatCount * 0.08 * laneDir;
 
     // Elliptical orbital lanes outside sanctuary, breathing outward with frequency energy
     float orbitR = 1.05 + seedR * 0.92 + sp * 0.28 + sin(uTime * 1.3 + fi) * 0.09 + uBeatPulse * 0.10;
@@ -103,8 +104,9 @@ void main() {
   float sanctuaryMask = smoothstep(0.95, 1.28, sanctDist);
 
   float decay = pow(0.945, uDt * 60.0);
+  float inject = 1.0 - pow(1.0 - 0.88, frameScale);
   vec3 prev = texture(uPrevTex, prevUv).rgb * decay;
-  vec3 combined = (prev + fresh * 0.90) * sanctuaryMask;
+  vec3 combined = (prev + fresh * inject) * sanctuaryMask;
   combined *= smoothstep(0.004, 0.016, max(combined.r, max(combined.g, combined.b)));
 
   fragColor = vec4(clamp(combined, 0.0, 1.0), 1.0);

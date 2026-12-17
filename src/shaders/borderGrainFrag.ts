@@ -8,6 +8,7 @@ uniform sampler2D uAudioTex;
 uniform vec3 uPalette[4];
 uniform vec2 uResolution;
 uniform float uTime;
+uniform float uFlowTime;
 uniform float uBass;
 uniform float uMid;
 uniform float uTreble;
@@ -69,7 +70,7 @@ void main() {
   float waveU = clamp(abs(ang) / 3.14159265, 0.0, 1.0);
   float waveSample = texture(uAudioTex, vec2(waveU, 0.75)).r * 2.0 - 1.0;
 
-  float flowPhase = uTime * (0.48 + uMid * 0.85) + uBeatCount * 0.22;
+  float flowPhase = uFlowTime * 0.82 + uMid * 0.35 + uBeatCount * 0.22;
   float idleBreath = 0.075 * sin(ang * 2.0 + uTime * 0.55) + 0.045 * cos(ang * 4.0 - uTime * 0.38);
 
   // Real frequency-driven grainy plumes + beat shock surge
@@ -88,8 +89,8 @@ void main() {
   float rimGlow = exp(-pow(nd * 2.05, 1.55));
   float mist = exp(-pow(nd * 1.02, 1.38));
 
-  // Crisp animated multi-scale tactile grain accelerated by treble & beats
-  float grainTick = floor(uTime * (15.0 + uTreble * 26.0 + uBeatPulse * 12.0));
+  // Crisp animated multi-scale tactile grain accelerated smoothly via integrated uFlowTime
+  float grainTick = floor(uFlowTime * 22.0 + uTime * 8.0);
   vec2 jitter = vec2(fract(grainTick * 0.7548), fract(grainTick * 0.5698)) * 97.0;
   float gFine = hash12(floor(fragCoord) + jitter);
   float gMed = hash12(floor(fragCoord * 0.5) + jitter * 0.5);

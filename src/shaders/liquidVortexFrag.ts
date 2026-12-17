@@ -10,6 +10,8 @@ uniform vec3 uPalette[4];
 uniform vec2 uResolution;
 uniform vec2 uSanctuary;
 uniform float uTime;
+uniform float uFlowTime;
+uniform float uSwirlPhase;
 uniform float uDt;
 uniform float uBass;
 uniform float uMid;
@@ -69,7 +71,7 @@ void main() {
   for (int i = 0; i < 3; i++) {
     float fi = float(i);
     float baseR = 0.94 + fi * 0.11;
-    float harmonic = sin(ang * (4.0 + fi * 2.0) + uTime * (1.1 + fi * 0.35) * swirlSign)
+    float harmonic = sin(ang * (4.0 + fi * 2.0) + uSwirlPhase * (1.1 + fi * 0.35))
                    * (0.045 + uBass * 0.12 + uBeatPulse * 0.07);
     float targetR = max(0.86, baseR + spec * (0.26 - fi * 0.05) + wave * (0.14 - fi * 0.03) + harmonic);
     float dist = abs(r - targetR);
@@ -82,22 +84,25 @@ void main() {
     fresh += col * (core + halo) * (0.58 + spec * 0.55 + uBeatPulse * 0.35) * idleDim;
   }
 
-  // Beat-triggered outward plasma filament bursts
+  // Beat-triggered outward plasma filament bursts (explicit square avoids GLSL pow(negative, 2.0))
   if (uBeatPulse > 0.08) {
     float burstR = 1.02 + (1.0 - uBeatPulse) * 0.52;
-    float burstRing = exp(-pow((r - burstR) / 0.038, 2.0)) * uBeatPulse;
+    float burstD = (r - burstR) / 0.038;
+    float burstRing = exp(-(burstD * burstD)) * uBeatPulse;
     float petal = 0.55 + 0.45 * sin(ang * 8.0 + uBeatCount * 1.7);
-    fresh += samplePalette(symU + 0.5 + uTime * 0.15) * burstRing * petal * 0.95;
+    fresh += samplePalette(symU + 0.5 + uFlowTime * 0.12) * burstRing * petal * 0.95;
   }
 
   // Strict pure-black elliptical clock sanctuary
   float sanctDist = length(centered / max(uSanctuary, vec2(0.05)));
   float sanctuaryMask = smoothstep(0.95, 1.30, sanctDist);
 
-  float decay = pow(0.87, uDt * 60.0);
+  // Refresh-rate-invariant feedback decay & ink injection (60 Hz and 120 Hz OLED identical)
+  float decay = pow(0.80, uDt * 60.0);
+  float inject = 1.0 - pow(1.0 - 0.78, frameScale);
   vec3 prev = texture(uPrevTex, prevUv).rgb * decay;
   // Keep trails rich and clean, never bleeding behind the clock
-  vec3 combined = (prev * 0.92 + fresh * 0.78) * sanctuaryMask;
+  vec3 combined = (prev + fresh * inject) * sanctuaryMask;
   combined *= smoothstep(0.008, 0.025, max(combined.r, max(combined.g, combined.b)));
 
   fragColor = vec4(clamp(combined, 0.0, 1.0), 1.0);

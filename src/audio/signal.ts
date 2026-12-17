@@ -70,6 +70,7 @@ export class SignalProcessor {
   private readonly binFloors = new Float32Array(AUDIO_TEXTURE_WIDTH);
   private readonly binPrevRaw = new Float32Array(AUDIO_TEXTURE_WIDTH);
   private readonly binSmooth = new Float32Array(AUDIO_TEXTURE_WIDTH);
+  private readonly waveSmooth = new Float32Array(AUDIO_TEXTURE_WIDTH);
   private readonly spectrumOut = new Uint8Array(AUDIO_TEXTURE_WIDTH);
   private readonly waveformOut = new Uint8Array(AUDIO_TEXTURE_WIDTH);
 
@@ -90,6 +91,7 @@ export class SignalProcessor {
   private prevRawEnergy = 0;
 
   private rollingLowAvg = 0;
+  private onsetBaseline = 0;
   private beatPulse = 0;
   private beatCount = 0;
   private beatCooldown = 0;
@@ -125,6 +127,7 @@ export class SignalProcessor {
     this.binPrevRaw.fill(0);
     this.agcPeak = 0.50;
     this.rollingLowAvg = 0;
+    this.onsetBaseline = 0;
   }
 
   reset(): void {
@@ -141,6 +144,7 @@ export class SignalProcessor {
     this.smoothCentroid = 0.5;
     this.hasCentroid = false;
     this.binSmooth.fill(0);
+    this.waveSmooth.fill(0);
     this.spectrumOut.fill(0);
     this.waveformOut.fill(128);
   }
@@ -155,15 +159,17 @@ export class SignalProcessor {
     this.smoothEnergy *= decay;
     this.smoothFlux *= Math.exp(-dt / 0.12);
     this.beatPulse *= Math.exp(-dt / 0.13);
+    this.onsetBaseline *= Math.exp(-dt / 0.10);
     this.beatCooldown = Math.max(0, this.beatCooldown - dt);
     this.prevRawEnergy = 0;
 
     for (let i = 0; i < AUDIO_TEXTURE_WIDTH; i++) {
       this.binSmooth[i] *= binDecay;
       this.spectrumOut[i] = Math.round(clamp01(this.binSmooth[i]) * 255);
-      // Ease waveform smoothly back to flat center (128)
-      const delta = this.waveformOut[i] - 128;
-      this.waveformOut[i] = Math.round(128 + delta * binDecay);
+      // Ease waveform smoothly back to flat center (128) in float space to avoid Uint8 quantization lock
+      const nextWave = this.waveSmooth[i] * binDecay;
+      this.waveSmooth[i] = Math.abs(nextWave) < 0.25 ? 0 : nextWave;
+      this.waveformOut[i] = Math.max(0, Math.min(255, Math.round(128 + this.waveSmooth[i])));
     }
 
     if (this.smoothEnergy < 0.002) {
@@ -173,8 +179,10 @@ export class SignalProcessor {
       this.smoothEnergy = 0;
       this.smoothFlux = 0;
       this.beatPulse = 0;
+      this.onsetBaseline = 0;
       this.hasCentroid = false;
       this.binSmooth.fill(0);
+      this.waveSmooth.fill(0);
       this.spectrumOut.fill(0);
       this.waveformOut.fill(128);
     }
@@ -217,10 +225,12 @@ export class SignalProcessor {
 
     const floorRise = 1 - Math.exp(-dt / 1.4);
     const floorDrop = 1 - Math.exp(-dt / 0.25);
+    // Refresh-rate-invariant 80ms short-window steadiness reference (immune to 120 Hz Uint8 step aliasing)
+    const refAlpha = 1 - Math.exp(-dt / 0.08);
 
-    const updateFloor = (floor: number, raw: number, prevRaw: number): number => {
+    const updateFloor = (floor: number, raw: number, shortRef: number): number => {
       if (raw < floor) return floor + (raw - floor) * floorDrop;
-      const isSteady = Math.abs(raw - prevRaw) < 0.04;
+      const isSteady = Math.abs(raw - shortRef) < 0.015;
       const target = Math.min(raw, 0.45);
       if (isSteady && target > floor) {
         return floor + (target - floor) * floorRise;
@@ -231,9 +241,9 @@ export class SignalProcessor {
     this.floorBass = updateFloor(this.floorBass, rawBass, this.prevRawBass);
     this.floorMid = updateFloor(this.floorMid, rawMid, this.prevRawMid);
     this.floorTreble = updateFloor(this.floorTreble, rawTreble, this.prevRawTreble);
-    this.prevRawBass = rawBass;
-    this.prevRawMid = rawMid;
-    this.prevRawTreble = rawTreble;
+    this.prevRawBass += (rawBass - this.prevRawBass) * refAlpha;
+    this.prevRawMid += (rawMid - this.prevRawMid) * refAlpha;
+    this.prevRawTreble += (rawTreble - this.prevRawTreble) * refAlpha;
 
     const margin = 0.015;
     const cleanBass = Math.max(0, rawBass - this.floorBass - margin);
@@ -256,17 +266,21 @@ export class SignalProcessor {
     const normTreble = clamp01((cleanTreble / normDiv) * sens);
     const rawEnergy = clamp01(normBass * 0.48 + normMid * 0.34 + normTreble * 0.18);
 
-    // Snappy onset beat detection with 180ms refractory cooldown
+    // Snappy onset beat detection with 180ms refractory cooldown + fast onset baseline (prevents held-bass re-triggers)
     this.beatCooldown = Math.max(0, this.beatCooldown - dt);
     const lowPunch = clamp01(normBass * 0.78 + normMid * 0.22);
     const beatThreshold = Math.max(0.12, this.rollingLowAvg * 1.32);
-    if (lowPunch > beatThreshold && this.beatCooldown <= 0) {
+    const risingOnset = lowPunch > Math.max(0.12, this.onsetBaseline * 1.12);
+    if (lowPunch > beatThreshold && risingOnset && this.beatCooldown <= 0) {
       this.beatPulse = 1.0;
       this.beatCount += 1;
       this.beatCooldown = 0.18;
     } else {
       this.beatPulse *= Math.exp(-dt / 0.13);
     }
+    const onsetAlpha =
+      lowPunch > this.onsetBaseline ? 1 - Math.exp(-dt / 0.05) : 1 - Math.exp(-dt / 0.10);
+    this.onsetBaseline += (lowPunch - this.onsetBaseline) * onsetAlpha;
     const lowAvgAlpha = 1 - Math.exp(-dt / 0.38);
     this.rollingLowAvg += (lowPunch - this.rollingLowAvg) * lowAvgAlpha;
 
@@ -299,7 +313,7 @@ export class SignalProcessor {
       const rawBin = averageRange(freqBins, this.logStartBins[i], this.logEndBins[i]);
       const nextFloor = updateFloor(this.binFloors[i], rawBin, this.binPrevRaw[i]);
       this.binFloors[i] = nextFloor;
-      this.binPrevRaw[i] = rawBin;
+      this.binPrevRaw[i] += (rawBin - this.binPrevRaw[i]) * refAlpha;
 
       const clean = Math.max(0, rawBin - nextFloor - margin);
       const norm = clamp01((clean / normDiv) * sens);
@@ -345,11 +359,15 @@ export class SignalProcessor {
               : i % 2 === 0
                 ? maxPos
                 : maxNeg;
-        this.waveformOut[i] = Math.max(0, Math.min(255, Math.round(128 + chosen * gain)));
+        const targetOffset = chosen * gain;
+        this.waveSmooth[i] = targetOffset;
+        this.waveformOut[i] = Math.max(0, Math.min(255, Math.round(128 + targetOffset)));
       }
     } else {
       for (let i = 0; i < AUDIO_TEXTURE_WIDTH; i++) {
-        this.waveformOut[i] = Math.round(128 + (this.waveformOut[i] - 128) * binRelease);
+        const nextWave = this.waveSmooth[i] * binRelease;
+        this.waveSmooth[i] = Math.abs(nextWave) < 0.25 ? 0 : nextWave;
+        this.waveformOut[i] = Math.max(0, Math.min(255, Math.round(128 + this.waveSmooth[i])));
       }
     }
 

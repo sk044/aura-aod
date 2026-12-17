@@ -9,6 +9,7 @@ import { RADIAL_PRISM_FRAG } from '../shaders/radialPrismFrag';
 import {
   attachContextRecovery,
   computeViewportGeometry,
+  createAnimationPhases,
   createTransitionState,
   isFeedbackMode,
   linkProgram,
@@ -16,7 +17,9 @@ import {
   requestModeChange,
   runContextRestore,
   ShockwaveTracker,
+  stepAnimationPhases,
   stepModeTransition,
+  type AnimationPhases,
   type ModeTransitionState,
   type ViewportGeometry,
 } from './webglUtils';
@@ -40,6 +43,8 @@ interface CommonLocs {
   uResolution: WebGLUniformLocation | null;
   uSanctuary: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
+  uFlowTime: WebGLUniformLocation | null;
+  uSwirlPhase: WebGLUniformLocation | null;
   uDt: WebGLUniformLocation | null;
   uBass: WebGLUniformLocation | null;
   uMid: WebGLUniformLocation | null;
@@ -85,6 +90,7 @@ export class VisualizerRenderer {
 
   private geometry: ViewportGeometry;
   private transition: ModeTransitionState;
+  private phases: AnimationPhases = createAnimationPhases();
   private readonly shockwaves = new ShockwaveTracker();
   private brightness: BrightnessLevel;
   private contextLost = false;
@@ -165,6 +171,8 @@ export class VisualizerRenderer {
       uResolution: gl.getUniformLocation(program, 'uResolution'),
       uSanctuary: gl.getUniformLocation(program, 'uSanctuary'),
       uTime: gl.getUniformLocation(program, 'uTime'),
+      uFlowTime: gl.getUniformLocation(program, 'uFlowTime'),
+      uSwirlPhase: gl.getUniformLocation(program, 'uSwirlPhase'),
       uDt: gl.getUniformLocation(program, 'uDt'),
       uBass: gl.getUniformLocation(program, 'uBass'),
       uMid: gl.getUniformLocation(program, 'uMid'),
@@ -308,6 +316,8 @@ export class VisualizerRenderer {
     if (loc.uResolution) gl.uniform2f(loc.uResolution, pixelWidth, pixelHeight);
     if (loc.uSanctuary) gl.uniform2f(loc.uSanctuary, sanctuaryRx, sanctuaryRy);
     if (loc.uTime) gl.uniform1f(loc.uTime, timeSeconds);
+    if (loc.uFlowTime) gl.uniform1f(loc.uFlowTime, this.phases.flowTime);
+    if (loc.uSwirlPhase) gl.uniform1f(loc.uSwirlPhase, this.phases.swirlPhase);
     if (loc.uDt) gl.uniform1f(loc.uDt, dtSeconds);
     if (loc.uBass) gl.uniform1f(loc.uBass, audio.bass);
     if (loc.uMid) gl.uniform1f(loc.uMid, audio.mid);
@@ -381,6 +391,14 @@ export class VisualizerRenderer {
       this.paletteFlat[i * 3 + 2] = palette[i][2];
     }
 
+    this.phases = stepAnimationPhases(
+      this.phases,
+      dtSeconds,
+      audio.energy,
+      audio.bass,
+      audio.beatPulse,
+      audio.beatCount,
+    );
     const shock = this.shockwaves.update(audio.beatCount, dtSeconds);
     const step = stepModeTransition(this.transition, dtSeconds, CROSSFADE_SECONDS);
     this.transition = step.state;

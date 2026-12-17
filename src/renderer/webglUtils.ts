@@ -209,6 +209,35 @@ export function stepModeTransition(
   };
 }
 
+export interface AnimationPhases {
+  flowTime: number;
+  swirlPhase: number;
+}
+
+export function createAnimationPhases(): AnimationPhases {
+  return { flowTime: 0, swirlPhase: 0 };
+}
+
+export function stepAnimationPhases(
+  phases: AnimationPhases,
+  dtSeconds: number,
+  energy: number,
+  bass: number,
+  beatPulse: number,
+  beatCount: number,
+): AnimationPhases {
+  const dt = Math.max(0, Math.min(0.25, Number.isFinite(dtSeconds) ? dtSeconds : 0));
+  const safeEnergy = Math.max(0, Math.min(1, Number.isFinite(energy) ? energy : 0));
+  const safeBass = Math.max(0, Math.min(1, Number.isFinite(bass) ? bass : 0));
+  const safePulse = Math.max(0, Math.min(1, Number.isFinite(beatPulse) ? beatPulse : 0));
+  const swirlDir = Math.floor(beatCount) % 2 === 0 ? 1 : -1;
+
+  return {
+    flowTime: phases.flowTime + dt * (0.65 + safeEnergy * 1.15 + safePulse * 0.55),
+    swirlPhase: phases.swirlPhase + dt * (0.95 + safeBass * 0.70 + safePulse * 0.45) * swirlDir,
+  };
+}
+
 export class ShockwaveTracker {
   private ages: [number, number, number, number] = [1, 1, 1, 1];
   private cursor = 0;
