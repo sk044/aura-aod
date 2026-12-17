@@ -11,7 +11,10 @@ import {
   ShockwaveTracker,
   packAudioTextureData,
 } from '../src/renderer/webglUtils';
-import { FERROFLUID_TRAIL_FRAG } from '../src/shaders/ferrofluidFrag';
+import { BORDER_GRAIN_FRAG } from '../src/shaders/borderGrainFrag';
+import { LIQUID_VORTEX_FRAG, FEEDBACK_BLIT_FRAG } from '../src/shaders/liquidVortexFrag';
+import { RADIAL_PRISM_FRAG } from '../src/shaders/radialPrismFrag';
+import { PARTICLE_STORM_FRAG } from '../src/shaders/particleStormFrag';
 
 describe('webglUtils', () => {
   it('caps DPR at 2 and computes rounded corners + sanctuary radii for landscape phone, portrait phone, and desktop', () => {
@@ -72,9 +75,18 @@ describe('webglUtils', () => {
     expect(onRestored).toHaveBeenCalledTimes(1);
   });
 
-  it('uses uSanctuary in FERROFLUID_TRAIL_FRAG and keeps landscape/portrait sanctuary outside clock', () => {
-    expect(FERROFLUID_TRAIL_FRAG).toContain('uniform vec2 uSanctuary;');
-    expect(FERROFLUID_TRAIL_FRAG).toMatch(/uSanctuary/);
+  it('enforces V2 shader contracts (uAudioTex, uPalette[4], uSanctuary, uBeatPulse, and 120Hz-safe uDt decay)', () => {
+    for (const frag of [BORDER_GRAIN_FRAG, LIQUID_VORTEX_FRAG, RADIAL_PRISM_FRAG, PARTICLE_STORM_FRAG]) {
+      expect(frag).toContain('uniform sampler2D uAudioTex;');
+      expect(frag).toContain('uniform vec3 uPalette[4];');
+      expect(frag).toContain('uniform vec2 uSanctuary;');
+      expect(frag).toContain('uniform float uBeatPulse;');
+    }
+    for (const fbFrag of [LIQUID_VORTEX_FRAG, PARTICLE_STORM_FRAG]) {
+      expect(fbFrag).toContain('uniform float uDt;');
+      expect(fbFrag).toMatch(/pow\([^)]*uDt\s*\*\s*60\.0/);
+    }
+    expect(FEEDBACK_BLIT_FRAG).toContain('uniform float uBrightness;');
     const port = computeViewportGeometry(412, 915, 3);
     expect(port.sanctuaryRx).toBeGreaterThanOrEqual(0.68);
   });
