@@ -12,8 +12,8 @@ export interface AudioEngineDeps {
   createAudioContext?: () => AudioContext;
 }
 
-const FFT_SIZE = 1024;
-const SMOOTHING_TIME_CONSTANT = 0.78;
+const FFT_SIZE = 2048;
+const SMOOTHING_TIME_CONSTANT = 0.45;
 const MOBILE_UA_RE = /Android|iPhone|iPad|iPod/i;
 
 export function supportsTabAudioCapture(nav?: Partial<Navigator>): boolean {
@@ -68,6 +68,7 @@ export class AudioEngine {
   };
 
   private bins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(FFT_SIZE / 2));
+  private timeBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(FFT_SIZE));
   private signal: SignalProcessor = new SignalProcessor({ sampleRate: 48000, fftSize: FFT_SIZE });
 
   constructor(events: AudioEngineEvents = {}, deps: AudioEngineDeps = {}) {
@@ -166,6 +167,7 @@ export class AudioEngine {
     this.silentGain = silentGain;
     this.sourceNode = source;
     this.bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    this.timeBins = new Uint8Array(new ArrayBuffer(analyser.fftSize || FFT_SIZE));
     this.signal.resetNoiseFloor();
 
     const audioTrack = stream.getAudioTracks()[0] ?? null;
@@ -302,6 +304,10 @@ export class AudioEngine {
       return this.signal.updateIdle(dtSeconds);
     }
     this.analyser.getByteFrequencyData(this.bins);
+    if (typeof this.analyser.getByteTimeDomainData === 'function') {
+      this.analyser.getByteTimeDomainData(this.timeBins);
+      return this.signal.update(this.bins, dtSeconds, sensitivity, this.timeBins);
+    }
     return this.signal.update(this.bins, dtSeconds, sensitivity);
   }
 

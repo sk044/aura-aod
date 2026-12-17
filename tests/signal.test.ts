@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SignalProcessor, freqToBin } from '../src/audio/signal';
+import { SignalProcessor, freqToBin, logBinToFreq } from '../src/audio/signal';
 
 function makeBins(length: number, fillFn: (bin: number) => number): Uint8Array {
   const arr = new Uint8Array(length);
@@ -83,5 +83,49 @@ describe('SignalProcessor', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('maps 128 exponential log bins from 45Hz to 14000Hz and populates spectrum128 + centered waveform128', () => {
+    expect(logBinToFreq(0, 128)).toBeCloseTo(45, 0);
+    expect(logBinToFreq(127, 128)).toBeCloseTo(14000, -1);
+
+    const proc = new SignalProcessor({ sampleRate: 48000, fftSize: 2048 });
+    const freq = makeBins(1024, (b) => (b >= 3 && b <= 12 ? 220 : 0)); // ~70-280 Hz laptop bass
+    const wave = new Uint8Array(2048).map((_, i) => (i % 2 === 0 ? 220 : 36));
+    const m = proc.update(freq, 1 / 60, 1.0, wave);
+
+    expect(m.bass).toBeGreaterThan(0.5);
+    expect(m.spectrum128.length).toBe(128);
+    expect(m.waveform128.length).toBe(128);
+    expect(m.spectrum128[12]).toBeGreaterThan(100);
+    expect(m.spectrum128[110]).toBeLessThan(20);
+    expect(m.spectralCentroid).toBeLessThan(0.35);
+    expect(Math.max(...m.waveform128) - Math.min(...m.waveform128)).toBeGreaterThan(60);
+
+    // Idle settles waveform flat to 128
+    let idle = m;
+    for (let i = 0; i < 40; i++) idle = proc.updateIdle(0.05);
+    expect(idle.isSilent).toBe(true);
+    expect(Math.max(...idle.waveform128) - Math.min(...idle.waveform128)).toBeLessThanOrEqual(4);
+  });
+
+  it('triggers beatPulse and increments beatCount once per kick with 180ms refractory cooldown', () => {
+    const proc = new SignalProcessor({ sampleRate: 48000, fftSize: 2048 });
+    const quiet = new Uint8Array(1024);
+    for (let i = 0; i < 15; i++) proc.update(quiet, 1 / 60, 1.0);
+
+    const kick = makeBins(1024, (b) => (b >= 3 && b <= 12 ? 235 : 20));
+    const hit1 = proc.update(kick, 1 / 60, 1.0);
+    expect(hit1.beatPulse).toBeGreaterThan(0.8);
+    expect(hit1.beatCount).toBe(1);
+
+    // Immediate next frame (16ms later, inside 180ms cooldown) must NOT double-increment beatCount
+    const tail = proc.update(kick, 1 / 60, 1.0);
+    expect(tail.beatCount).toBe(1);
+
+    // After 250ms quiet + second kick, beatCount increments to 2
+    for (let i = 0; i < 15; i++) proc.update(quiet, 1 / 60, 1.0);
+    const hit2 = proc.update(kick, 1 / 60, 1.0);
+    expect(hit2.beatCount).toBe(2);
   });
 });
