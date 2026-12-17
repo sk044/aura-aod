@@ -15,6 +15,7 @@ describe('HudController', () => {
     document.body.append(tapTarget, container);
     const callbacks = {
       onSelectVisualizer: vi.fn(),
+      onCycleClockStyle: vi.fn(),
       onSelectAudio: vi.fn(),
       onChangeSensitivity: vi.fn(),
       onCycleMood: vi.fn(),
@@ -48,22 +49,55 @@ describe('HudController', () => {
     hud.dispose();
   });
 
-  it('routes all 4 visualizer buttons, mood cycle, Space/H toggle, and toast auto-dismiss', () => {
+  it('routes all 8 visualizer buttons, clock style cycle, mood cycle, 1-8/C/M/H shortcuts, and toast auto-dismiss', () => {
     const { container, callbacks, hud } = setup(true, true);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
     expect(container.querySelector('.hud-pill')?.classList.contains('is-visible')).toBe(true);
 
-    for (const mode of ['border-grain', 'liquid-vortex', 'radial-prism', 'particle-storm']) {
+    for (const mode of [
+      'border-grain',
+      'liquid-vortex',
+      'radial-prism',
+      'particle-storm',
+      'singularity',
+      'tesla-arc',
+      'cymatics',
+      'horizon',
+    ]) {
       const btn = container.querySelector(`[data-viz="${mode}"]`) as HTMLButtonElement | null;
       expect(btn).not.toBeNull();
       btn!.click();
       expect(callbacks.onSelectVisualizer).toHaveBeenCalledWith(mode);
     }
 
+    const clockStyleBtn = container.querySelector('[data-action="clock-style"]') as HTMLButtonElement | null;
+    expect(clockStyleBtn?.textContent).toBe('Float');
+    clockStyleBtn!.click();
+    expect(callbacks.onCycleClockStyle).toHaveBeenCalledTimes(1);
+
+    hud.setPreferences({ ...DEFAULT_PREFERENCES, clockStyle: 'swiss-analog' });
+    expect(clockStyleBtn?.textContent).toBe('Analog');
+    hud.setPreferences({ ...DEFAULT_PREFERENCES, clockStyle: 'dot-matrix' });
+    expect(clockStyleBtn?.textContent).toBe('Matrix');
+
+    // Keyboard shortcuts 5-8 select V3 visualizers, C cycles clock style, M cycles mood
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '5' }));
+    expect(callbacks.onSelectVisualizer).toHaveBeenLastCalledWith('singularity');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '8' }));
+    expect(callbacks.onSelectVisualizer).toHaveBeenLastCalledWith('horizon');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+    expect(callbacks.onCycleClockStyle).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
+    expect(callbacks.onCycleMood).toHaveBeenCalledTimes(1);
+
+    // Shortcuts must be ignored when focus/event target is a button
+    clockStyleBtn!.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+    expect(callbacks.onCycleClockStyle).toHaveBeenCalledTimes(2);
+
     const moodBtn = container.querySelector('[data-action="mood"]') as HTMLButtonElement | null;
     expect(moodBtn?.textContent).toBe('Auto');
     moodBtn!.click();
-    expect(callbacks.onCycleMood).toHaveBeenCalledTimes(1);
+    expect(callbacks.onCycleMood).toHaveBeenCalledTimes(2);
 
     hud.setPreferences({ ...DEFAULT_PREFERENCES, mood: 'ultraviolet' });
     expect(moodBtn?.textContent).toBe('UV');

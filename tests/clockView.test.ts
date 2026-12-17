@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { sampleMoodPalette } from '../src/audio/mood';
 import { ClockView } from '../src/clock/clockView';
@@ -71,8 +69,11 @@ describe('ClockView', () => {
     view.dispose();
   });
 
-  it('uses symmetric safe-area insets on #clock-root so horizontal camera cutouts never push the clock off-center', () => {
-    const baseCss = readFileSync(resolve(process.cwd(), 'src/styles/base.css'), 'utf8');
+  it('uses symmetric safe-area insets on #clock-root so horizontal camera cutouts never push the clock off-center', async () => {
+    const fsMod = (await import('node:' + 'fs')) as {
+      readFileSync: (path: string, encoding: string) => string;
+    };
+    const baseCss = fsMod.readFileSync('src/styles/base.css', 'utf8');
     expect(baseCss).toMatch(/padding-inline:\s*max\(env\(safe-area-inset-left\),\s*env\(safe-area-inset-right\)\)/);
     expect(baseCss).toMatch(/padding-block:\s*max\(env\(safe-area-inset-top\),\s*env\(safe-area-inset-bottom\)\)/);
   });

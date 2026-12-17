@@ -49,13 +49,13 @@ function buildAnalogDialMarkup(): string {
       <text class="analog-date-text" x="172" y="124" text-anchor="middle" fill="rgba(255,255,255,0.9)" font-size="11" font-weight="600" font-family="system-ui, -apple-system, sans-serif">17</text>
     </g>
     <g class="analog-hand-hour" transform="rotate(0 120 120)">
-      <line x1="120" y1="126" x2="120" y2="66" stroke="url(#analog-hr-grad)" stroke-width="5.6" stroke-linecap="round"/>
+      <rect x="117.1" y="64" width="5.8" height="64" rx="2.9" fill="url(#analog-hr-grad)"/>
     </g>
     <g class="analog-hand-minute" transform="rotate(0 120 120)">
-      <line x1="120" y1="128" x2="120" y2="38" stroke="url(#analog-min-grad)" stroke-width="4.0" stroke-linecap="round"/>
+      <rect x="118.0" y="36" width="4.0" height="92" rx="2.0" fill="url(#analog-min-grad)"/>
     </g>
     <g class="analog-hand-second" transform="rotate(0 120 120)">
-      <line x1="120" y1="142" x2="120" y2="28" stroke="#fb7185" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="120" y1="142" x2="120" y2="28" stroke="#fb7185" stroke-width="1.8" stroke-linecap="round"/>
     </g>
     <circle cx="120" cy="120" r="4.5" fill="#f8fafc"/>
     <circle cx="120" cy="120" r="2.0" fill="#fb7185"/>

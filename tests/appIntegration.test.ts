@@ -86,8 +86,23 @@ describe('bootstrapApp', () => {
       expect(saved.mood).toBe('solar');
       expect(saved.visualizer).toBe('liquid-vortex');
 
-      const clockWrap = document.querySelector('.clock-wrap') as HTMLElement | null;
-      expect(clockWrap?.style.getPropertyValue('--clock-hr-1')).not.toBe('');
+      const clockWrap = document.querySelector('.clock-shell') as HTMLElement | null;
+      expect(clockWrap?.dataset.style).toBe('float');
+
+      // Cycle clock style: float -> ultra-light -> editorial -> swiss-analog
+      const clockStyleBtn = document.querySelector('[data-action="clock-style"]') as HTMLButtonElement | null;
+      expect(clockStyleBtn?.textContent).toBe('Float');
+      clockStyleBtn?.click();
+      clockStyleBtn?.click();
+      clockStyleBtn?.click();
+      expect(clockStyleBtn?.textContent).toBe('Analog');
+      expect(clockWrap?.dataset.style).toBe('swiss-analog');
+      expect(document.querySelector('.analog-dial')).not.toBeNull();
+
+      const savedAfterClock = JSON.parse(store.get('aura-aod.preferences.v1') || '{}');
+      expect(savedAfterClock.clockStyle).toBe('swiss-analog');
+      expect(savedAfterClock.mood).toBe('solar');
+      expect(savedAfterClock.visualizer).toBe('liquid-vortex');
       app.dispose();
     } finally {
       if (origDesc) {

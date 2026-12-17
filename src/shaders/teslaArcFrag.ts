@@ -82,8 +82,12 @@ void main() {
 
   vec3 col = vec3(0.0);
 
-  // 1. High-voltage ionized containment corona hugging the sanctuary perimeter
-  float coronaJitter = electricFbm(ang * 5.0 + uFlowTime * 3.8, 1.3) * (0.026 + uTreble * 0.045);
+  // 1. High-voltage ionized containment corona hugging the sanctuary perimeter (periodic across ±PI)
+  float coronaJitter = (
+    sin(ang * 7.0 + uFlowTime * 4.2) * 0.45 +
+    sin(ang * 13.0 - uFlowTime * 6.5) * 0.35 +
+    cos(ang * 23.0 + uFlowTime * 9.0) * 0.20
+  ) * (0.018 + uTreble * 0.036 + uBeatPulse * 0.014);
   float coronaR = 1.035 + wave * 0.055 + coronaJitter;
   float dCorona = (r - coronaR) / (0.022 + uBeatPulse * 0.014);
   float coronaCore = exp(-(dCorona * dCorona));
@@ -147,7 +151,8 @@ void main() {
   for (int i = 0; i < 4; i++) {
     float age = ages[i];
     if (age < 0.99) {
-      float ringR = 1.06 + age * 1.55 + electricFbm(ang * 4.0 + float(i) * 3.1, age * 5.0) * 0.08;
+      float shockWobble = (sin(ang * 5.0 + float(i) * 3.1 + uFlowTime * 3.0) * 0.6 + cos(ang * 11.0 - age * 8.0) * 0.4) * 0.05;
+      float ringR = 1.06 + age * 1.55 + shockWobble;
       float dr = (r - ringR) / (0.025 + age * 0.022);
       float fade = (1.0 - age) * (1.0 - age) * smoothstep(0.0, 0.05, age);
       col += mix(samplePalette(0.2 + float(i) * 0.25), vec3(0.92, 0.97, 1.0), 0.5)

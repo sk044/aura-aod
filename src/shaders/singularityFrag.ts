@@ -107,7 +107,7 @@ void main() {
   // Swirling plasma streaks inside disk & lensed arch driven by log-FFT
   float diskBinU = clamp(abs(dp.x) * 0.85, 0.0, 1.0);
   float diskSpec = texture(uAudioTex, vec2(diskBinU, 0.25)).r;
-  vec2 streakUv = vec2(ang * 2.2 - swirl * 1.15, log(max(r, 0.5)) * 4.2);
+  vec2 streakUv = vec2(cos(ang - swirl * 0.65) * 2.2 + sin(ang - swirl * 0.65) * 1.4, log(max(r, 0.5)) * 4.2);
   float plasmaA = fbm(streakUv);
   float plasmaB = fbm(vec2(dp.x * 3.4 - uFlowTime * 0.75, dp.y * 9.0 + plasmaA * 1.6));
   float filaments = smoothstep(0.24, 0.84, plasmaA * 0.55 + plasmaB * 0.65);

@@ -1,4 +1,6 @@
 import '@fontsource/fredoka/700.css';
+import '@fontsource/outfit/200.css';
+import '@fontsource/playfair-display/600.css';
 import './styles/base.css';
 import './styles/clock.css';
 import './styles/hud.css';
@@ -13,6 +15,7 @@ import { VisualizerRenderer } from './renderer/visualizerRenderer';
 import {
   loadPreferences,
   nextBrightness,
+  nextClockStyle,
   nextMoodMode,
   sanitizePreferences,
   savePreferences,
@@ -34,7 +37,7 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
   }
 
   let prefs: AppPreferences = loadPreferences();
-  const clock = new ClockView(clockRoot, prefs.clockFormat, prefs.brightness);
+  const clock = new ClockView(clockRoot, prefs.clockFormat, prefs.brightness, prefs.clockStyle);
   const moodEngine = new MoodEngine(prefs.mood);
   const wakeLock = new WakeLockManager({ doc: rootDoc });
 
@@ -47,6 +50,7 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
         canvas,
         initialMode: prefs.visualizer,
         initialBrightness: prefs.brightness,
+        initialClockStyle: prefs.clockStyle,
         onContextLost: () => {
           pausedForContextLoss = true;
         },
@@ -95,6 +99,12 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
       onSelectVisualizer: (mode) => {
         prefs = sanitizePreferences({ ...prefs, visualizer: mode });
         renderer?.setMode(prefs.visualizer);
+        persist();
+      },
+      onCycleClockStyle: () => {
+        prefs = sanitizePreferences({ ...prefs, clockStyle: nextClockStyle(prefs.clockStyle) });
+        clock.setStyle(prefs.clockStyle);
+        renderer?.setClockStyle(prefs.clockStyle);
         persist();
       },
       onSelectAudio: (mode) => {
