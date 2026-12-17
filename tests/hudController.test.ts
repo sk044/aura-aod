@@ -80,18 +80,35 @@ describe('HudController', () => {
     hud.setPreferences({ ...DEFAULT_PREFERENCES, clockStyle: 'dot-matrix' });
     expect(clockStyleBtn?.textContent).toBe('Matrix');
 
-    // Keyboard shortcuts 5-8 select V3 visualizers, C cycles clock style, M cycles mood
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '5' }));
-    expect(callbacks.onSelectVisualizer).toHaveBeenLastCalledWith('singularity');
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '8' }));
-    expect(callbacks.onSelectVisualizer).toHaveBeenLastCalledWith('horizon');
+    // Keyboard shortcuts 1-8 select all visualizers, C cycles clock style, M cycles mood, F toggles fullscreen, Space toggles HUD
+    const expectedKeys: Array<[string, string]> = [
+      ['1', 'border-grain'],
+      ['2', 'liquid-vortex'],
+      ['3', 'radial-prism'],
+      ['4', 'particle-storm'],
+      ['5', 'singularity'],
+      ['6', 'tesla-arc'],
+      ['7', 'cymatics'],
+      ['8', 'horizon'],
+    ];
+    for (const [key, mode] of expectedKeys) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      expect(callbacks.onSelectVisualizer).toHaveBeenLastCalledWith(mode);
+    }
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
     expect(callbacks.onCycleClockStyle).toHaveBeenCalledTimes(2);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
     expect(callbacks.onCycleMood).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+    expect(callbacks.onToggleFullscreen).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(container.querySelector('.hud-pill')?.classList.contains('is-visible')).toBe(false);
 
-    // Shortcuts must be ignored when focus/event target is a button
+    // Shortcuts must be ignored when focus/event target is a button or input slider
     clockStyleBtn!.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+    expect(callbacks.onCycleClockStyle).toHaveBeenCalledTimes(2);
+    const slider = container.querySelector('.hud-slider') as HTMLInputElement;
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }));
     expect(callbacks.onCycleClockStyle).toHaveBeenCalledTimes(2);
 
     const moodBtn = container.querySelector('[data-action="mood"]') as HTMLButtonElement | null;

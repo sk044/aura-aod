@@ -68,8 +68,9 @@ void main() {
   vec2 plateCoord = qr * (0.62 + uBass * 0.14) * radialWave;
 
   // Blend two harmonic Chladni modes modulated smoothly by bass, mid, treble & uFlowTime
+  // Keep m >= 6.0 strictly above max(n)=5.0 so n==m==5 degeneracy never washes out the screen
   float morph = 0.5 + 0.5 * sin(uFlowTime * 0.28);
-  float f1 = chladniField(plateCoord, 3.0 + floor(mod(uBeatCount * 0.25, 3.0)), 5.0 + uMid * 1.4);
+  float f1 = chladniField(plateCoord, 3.0 + floor(mod(uBeatCount * 0.25, 3.0)), 6.0 + uMid * 1.4);
   float f2 = chladniField(plateCoord * 1.18, 4.0 + uTreble * 1.6, 7.0);
   float chladni = mix(f1, f2, morph);
 

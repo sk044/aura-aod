@@ -166,6 +166,6 @@
   }
 
   .dot-matrix-svg {
-    width: clamp(14rem, 74vw, 24rem);
+    width: clamp(12.5rem, 60vw, 20rem);
   }
 }

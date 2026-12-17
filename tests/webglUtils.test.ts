@@ -134,6 +134,9 @@ describe('webglUtils', () => {
     // Feedback shaders must not stack an unscaled per-frame decay factor on top of pow(..., uDt * 60.0)
     expect(LIQUID_VORTEX_FRAG).not.toContain('prev * 0.92');
     expect(LIQUID_VORTEX_FRAG).toContain('uniform float uSwirlPhase;');
+    // Cymatics Chladni f1 must keep m strictly above max(n)=5 so n==m==5 degeneracy never washes out the screen
+    expect(CYMATICS_FRAG).not.toContain('5.0 + uMid * 1.4');
+    expect(CYMATICS_FRAG).toContain('6.0 + uMid * 1.4');
     for (const fbFrag of [LIQUID_VORTEX_FRAG, PARTICLE_STORM_FRAG]) {
       expect(fbFrag).toContain('uniform float uDt;');
       expect(fbFrag).toMatch(/pow\([^)]*uDt\s*\*\s*60\.0/);

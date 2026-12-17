@@ -101,7 +101,9 @@ export function renderDotMatrixSvg(hours: string, minutes: string, dateText: str
   const dateWidth = Math.max(0, (dateCols - 1) * datePitch);
 
   const timeWidth = Math.max(0, (totalTimeCols - 1) * pitch);
-  const viewW = Math.max(timeWidth, dateWidth) + padX * 2;
+  // Lock viewBox width to at least a full 2-digit HH:MM budget (27 columns) so 1-digit 12h hours never balloon LED size
+  const minTimeBudgetWidth = (Math.max(totalTimeCols, 27) - 1) * pitch;
+  const viewW = Math.max(minTimeBudgetWidth, dateWidth) + padX * 2;
   const timeStartX = (viewW - timeWidth) * 0.5;
   const dateStartX = (viewW - dateWidth) * 0.5;
   const dateOriginY = padY + 7 * pitch + 20;

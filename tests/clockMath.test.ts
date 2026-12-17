@@ -65,13 +65,20 @@ describe('clockMath', () => {
     expect(formatLongDate(sample)).toBe('THU • DEC 17');
   });
 
-  it('renders crisp 5x7 dot-matrix SVG with illuminated circular LEDs for digits and date', () => {
-    const svg = renderDotMatrixSvg('09', '41', 'THU 17');
-    expect(svg).toContain('<svg');
-    expect(svg).toContain('<circle');
-    expect(svg).toContain('data-group="hours"');
-    expect(svg).toContain('data-group="minutes"');
-    expect(svg).toContain('data-group="colon"');
-    expect(svg).toContain('data-group="date"');
+  it('renders crisp 5x7 dot-matrix SVG with illuminated circular LEDs and constant viewBox width across 1-digit and 2-digit hours', () => {
+    const svgTwo = renderDotMatrixSvg('09', '41', 'THU 17');
+    const svgOne = renderDotMatrixSvg('9', '41', 'THU 17');
+    expect(svgTwo).toContain('<svg');
+    expect(svgTwo).toContain('<circle');
+    expect(svgTwo).toContain('data-group="hours"');
+    expect(svgTwo).toContain('data-group="minutes"');
+    expect(svgTwo).toContain('data-group="colon"');
+    expect(svgTwo).toContain('data-group="date"');
+
+    // 1-digit 12h hours ("9:41") must share the exact same viewBox width as 2-digit hours ("09:41") so LEDs never balloon 1.27x
+    const vbTwo = svgTwo.match(/viewBox="([^"]+)"/)?.[1];
+    const vbOne = svgOne.match(/viewBox="([^"]+)"/)?.[1];
+    expect(vbTwo).toBeDefined();
+    expect(vbOne).toBe(vbTwo);
   });
 });

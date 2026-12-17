@@ -76,5 +76,9 @@ describe('ClockView', () => {
     const baseCss = fsMod.readFileSync('src/styles/base.css', 'utf8');
     expect(baseCss).toMatch(/padding-inline:\s*max\(env\(safe-area-inset-left\),\s*env\(safe-area-inset-right\)\)/);
     expect(baseCss).toMatch(/padding-block:\s*max\(env\(safe-area-inset-top\),\s*env\(safe-area-inset-bottom\)\)/);
+
+    const clockCss = fsMod.readFileSync('src/styles/clock.css', 'utf8');
+    // Portrait Dot Matrix width must stay <= 62vw so outer LEDs never graze the 0.68 sanctuary ring
+    expect(clockCss).toMatch(/clamp\(12\.5rem,\s*60vw,\s*20rem\)/);
   });
 });
