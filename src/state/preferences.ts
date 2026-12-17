@@ -2,13 +2,19 @@ export type VisualizerMode =
   | 'border-grain'
   | 'liquid-vortex'
   | 'radial-prism'
-  | 'particle-storm';
+  | 'particle-storm'
+  | 'singularity'
+  | 'tesla-arc'
+  | 'cymatics'
+  | 'horizon';
+export type ClockStyle = 'float' | 'ultra-light' | 'editorial' | 'swiss-analog' | 'dot-matrix';
 export type MoodMode = 'auto' | 'cyber' | 'solar' | 'aurora' | 'ultraviolet';
 export type BrightnessLevel = 1 | 0.65 | 0.35;
 export type ClockFormat = '24h' | '12h';
 
 export interface AppPreferences {
   visualizer: VisualizerMode;
+  clockStyle: ClockStyle;
   mood: MoodMode;
   sensitivity: number;
   brightness: BrightnessLevel;
@@ -22,6 +28,7 @@ export const MAX_SENSITIVITY = 2.5;
 
 export const DEFAULT_PREFERENCES: Readonly<AppPreferences> = Object.freeze({
   visualizer: 'border-grain',
+  clockStyle: 'float',
   mood: 'auto',
   sensitivity: 1.0,
   brightness: 1,
@@ -33,6 +40,17 @@ const VALID_VISUALIZERS: ReadonlySet<string> = new Set([
   'liquid-vortex',
   'radial-prism',
   'particle-storm',
+  'singularity',
+  'tesla-arc',
+  'cymatics',
+  'horizon',
+]);
+const VALID_CLOCK_STYLES: ReadonlySet<string> = new Set([
+  'float',
+  'ultra-light',
+  'editorial',
+  'swiss-analog',
+  'dot-matrix',
 ]);
 const VALID_MOODS: ReadonlySet<string> = new Set([
   'auto',
@@ -57,6 +75,11 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     visualizer = obj.visualizer as VisualizerMode;
   }
 
+  const clockStyle: ClockStyle =
+    typeof obj.clockStyle === 'string' && VALID_CLOCK_STYLES.has(obj.clockStyle)
+      ? (obj.clockStyle as ClockStyle)
+      : DEFAULT_PREFERENCES.clockStyle;
+
   const mood: MoodMode =
     typeof obj.mood === 'string' && VALID_MOODS.has(obj.mood)
       ? (obj.mood as MoodMode)
@@ -79,7 +102,7 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       ? (obj.clockFormat as ClockFormat)
       : DEFAULT_PREFERENCES.clockFormat;
 
-  return { visualizer, mood, sensitivity, brightness, clockFormat };
+  return { visualizer, clockStyle, mood, sensitivity, brightness, clockFormat };
 }
 
 function getDefaultStorage(): Storage | undefined {
@@ -126,4 +149,17 @@ const MOOD_CYCLE: readonly MoodMode[] = ['auto', 'cyber', 'solar', 'aurora', 'ul
 export function nextMoodMode(current: MoodMode): MoodMode {
   const idx = MOOD_CYCLE.indexOf(current);
   return MOOD_CYCLE[(idx + 1) % MOOD_CYCLE.length];
+}
+
+const CLOCK_STYLE_CYCLE: readonly ClockStyle[] = [
+  'float',
+  'ultra-light',
+  'editorial',
+  'swiss-analog',
+  'dot-matrix',
+];
+
+export function nextClockStyle(current: ClockStyle): ClockStyle {
+  const idx = CLOCK_STYLE_CYCLE.indexOf(current);
+  return CLOCK_STYLE_CYCLE[(idx + 1) % CLOCK_STYLE_CYCLE.length];
 }

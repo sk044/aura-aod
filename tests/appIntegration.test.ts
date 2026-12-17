@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { bootstrapApp } from '../src/main';
+import { VisualizerRenderer } from '../src/renderer/visualizerRenderer';
 
 describe('bootstrapApp', () => {
   afterEach(() => {
@@ -86,9 +87,101 @@ describe('bootstrapApp', () => {
       expect(saved.mood).toBe('solar');
       expect(saved.visualizer).toBe('liquid-vortex');
 
-      const clockWrap = document.querySelector('.clock-wrap') as HTMLElement | null;
-      expect(clockWrap?.style.getPropertyValue('--clock-hr-1')).not.toBe('');
+      const clockWrap = document.querySelector('.clock-shell') as HTMLElement | null;
+      expect(clockWrap?.dataset.style).toBe('float');
+
+      // Cycle clock style: float -> ultra-light -> editorial -> swiss-analog
+      const clockStyleBtn = document.querySelector('[data-action="clock-style"]') as HTMLButtonElement | null;
+      expect(clockStyleBtn?.textContent).toBe('Float');
+      clockStyleBtn?.click();
+      clockStyleBtn?.click();
+      clockStyleBtn?.click();
+      expect(clockStyleBtn?.textContent).toBe('Analog');
+      expect(clockWrap?.dataset.style).toBe('swiss-analog');
+      expect(document.querySelector('.analog-dial')).not.toBeNull();
+
+      const savedAfterClock = JSON.parse(store.get('aura-aod.preferences.v1') || '{}');
+      expect(savedAfterClock.clockStyle).toBe('swiss-analog');
+      expect(savedAfterClock.mood).toBe('solar');
+      expect(savedAfterClock.visualizer).toBe('liquid-vortex');
       app.dispose();
+
+      // Reloading bootstrapApp restores saved V3 clockStyle & visualizer and calls renderer.setClockStyle on cycle
+      store.set(
+        'aura-aod.preferences.v1',
+        JSON.stringify({
+          visualizer: 'singularity',
+          clockStyle: 'dot-matrix',
+          mood: 'aurora',
+          sensitivity: 1.0,
+          brightness: 1,
+          clockFormat: '24h',
+        }),
+      );
+      document.body.innerHTML = `
+        <canvas id="viz-canvas"></canvas>
+        <div id="clock-root"></div>
+        <div id="hud-root"></div>
+        <div id="fallback-root"></div>
+      `;
+      const setClockStyleSpy = vi.spyOn(VisualizerRenderer.prototype, 'setClockStyle');
+      const setModeSpy = vi.spyOn(VisualizerRenderer.prototype, 'setMode');
+      vi.spyOn(VisualizerRenderer, 'isSupported').mockReturnValue(true);
+      // Stub init/render side effects so we verify real bootstrapApp -> VisualizerRenderer wiring under jsdom
+      const origSetClockStyle = VisualizerRenderer.prototype.setClockStyle;
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        createVertexArray: vi.fn(() => ({})),
+        createShader: vi.fn(() => ({})),
+        shaderSource: vi.fn(),
+        compileShader: vi.fn(),
+        getShaderParameter: vi.fn(() => true),
+        createProgram: vi.fn(() => ({})),
+        attachShader: vi.fn(),
+        linkProgram: vi.fn(),
+        deleteShader: vi.fn(),
+        getProgramParameter: vi.fn(() => true),
+        getUniformLocation: vi.fn(() => null),
+        createTexture: vi.fn(() => ({})),
+        bindTexture: vi.fn(),
+        pixelStorei: vi.fn(),
+        texParameteri: vi.fn(),
+        texImage2D: vi.fn(),
+        texSubImage2D: vi.fn(),
+        createFramebuffer: vi.fn(() => ({})),
+        bindFramebuffer: vi.fn(),
+        framebufferTexture2D: vi.fn(),
+        viewport: vi.fn(),
+        clearColor: vi.fn(),
+        clear: vi.fn(),
+        activeTexture: vi.fn(),
+        bindVertexArray: vi.fn(),
+        disable: vi.fn(),
+        enable: vi.fn(),
+        blendFunc: vi.fn(),
+        useProgram: vi.fn(),
+        uniform1i: vi.fn(),
+        uniform1f: vi.fn(),
+        uniform2f: vi.fn(),
+        uniform3fv: vi.fn(),
+        uniform4f: vi.fn(),
+        drawArrays: vi.fn(),
+        deleteFramebuffer: vi.fn(),
+        deleteTexture: vi.fn(),
+        deleteProgram: vi.fn(),
+        deleteVertexArray: vi.fn(),
+        isContextLost: vi.fn(() => false),
+      } as unknown as WebGL2RenderingContext);
+
+      const app2 = bootstrapApp(document);
+      expect((document.querySelector('.clock-shell') as HTMLElement | null)?.dataset.style).toBe('dot-matrix');
+      expect(document.querySelector('[data-viz="singularity"]')?.classList.contains('is-active')).toBe(true);
+
+      (document.querySelector('[data-action="clock-style"]') as HTMLButtonElement | null)?.click();
+      expect(setClockStyleSpy).toHaveBeenCalledWith('float');
+      (document.querySelector('[data-viz="horizon"]') as HTMLButtonElement | null)?.click();
+      expect(setModeSpy).toHaveBeenCalledWith('horizon');
+      void origSetClockStyle;
+      app2.dispose();
     } finally {
       if (origDesc) {
         Object.defineProperty(window, 'localStorage', origDesc);

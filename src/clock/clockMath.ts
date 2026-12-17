@@ -11,7 +11,15 @@ export interface BurnInOffset {
   y: number;
 }
 
+export interface AnalogClockAngles {
+  hourDeg: number;
+  minuteDeg: number;
+  secondDeg: number;
+  dayOfMonth: string;
+}
+
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] as const;
 
 export function formatClockDisplay(date: Date, format: ClockFormat): ClockDisplay {
   const rawHour = date.getHours();
@@ -22,6 +30,22 @@ export function formatClockDisplay(date: Date, format: ClockFormat): ClockDispla
   const minutes = String(date.getMinutes()).padStart(2, '0');
   const datePill = `${DAYS[date.getDay()]} ${date.getDate()}`;
   return { hours, minutes, datePill };
+}
+
+export function formatLongDate(date: Date): string {
+  return `${DAYS[date.getDay()]} • ${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+export function computeAnalogAngles(date: Date): AnalogClockAngles {
+  const seconds = date.getSeconds() + date.getMilliseconds() / 1000;
+  const minutes = date.getMinutes() + seconds / 60;
+  const hours = (date.getHours() % 12) + minutes / 60;
+  return {
+    hourDeg: hours * 30,
+    minuteDeg: minutes * 6,
+    secondDeg: seconds * 6,
+    dayOfMonth: String(date.getDate()),
+  };
 }
 
 export function computeBurnInOffset(elapsedSeconds: number): BurnInOffset {

@@ -1,21 +1,25 @@
 .clock-shell {
   position: relative;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   will-change: transform, opacity;
   transition: opacity 0.35s ease;
 }
 
+/* Shared digital clock base (optical center compensated for letter-spacing) */
 .clock-time {
   font-family: 'Fredoka', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
   font-size: clamp(4.2rem, min(33dvh, 21vw), 12.2rem);
   font-weight: 700;
   line-height: 0.88;
   letter-spacing: -0.04em;
+  padding-left: 0.04em;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.92));
 }
 
@@ -53,8 +57,8 @@
 
 .clock-date-pill {
   position: absolute;
-  top: -0.85rem;
-  right: -0.7rem;
+  top: -0.9rem;
+  right: -0.65rem;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
   font-size: clamp(0.66rem, min(2.4dvh, 2vw), 0.92rem);
   font-weight: 600;
@@ -70,14 +74,98 @@
   white-space: nowrap;
 }
 
+/* K1: Ultra Light — minimalist hairline geometric numerals + centered caption */
+.clock-shell[data-style='ultra-light'] .clock-time {
+  font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+  font-weight: 200;
+  font-size: clamp(4.4rem, min(35dvh, 22vw), 12.8rem);
+  letter-spacing: 0.03em;
+  padding-left: 0;
+  line-height: 0.92;
+}
+
+.clock-shell[data-style='ultra-light'] .clock-colon {
+  font-weight: 200;
+  font-size: 0.88em;
+  margin: 0 0.04em;
+  transform: translateY(-0.08em);
+}
+
+.clock-shell[data-style='ultra-light'] .clock-date-pill {
+  position: static;
+  margin-top: clamp(0.35rem, 1.8dvh, 0.75rem);
+  background: transparent;
+  border: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+  letter-spacing: 0.24em;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+/* K2: Editorial — high-contrast luxury display serif + centered pill above */
+.clock-shell[data-style='editorial'] .clock-time {
+  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  font-weight: 600;
+  font-size: clamp(4.2rem, min(33dvh, 21vw), 12.2rem);
+  letter-spacing: -0.015em;
+  padding-left: 0.015em;
+  line-height: 0.9;
+}
+
+.clock-shell[data-style='editorial'] .clock-colon {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 0.78em;
+  transform: translateY(-0.09em);
+  margin: 0 0.05em;
+}
+
+.clock-shell[data-style='editorial'] .clock-date-pill {
+  position: absolute;
+  top: clamp(-2.2rem, -6dvh, -1.4rem);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+
+/* K3: Swiss Analog — pure-black OLED minimalist circular dial */
+.analog-dial {
+  width: min(52dvh, 64vw, 320px);
+  height: min(52dvh, 64vw, 320px);
+  display: block;
+  filter: drop-shadow(0 8px 28px rgba(0, 0, 0, 0.92));
+}
+
+/* K4: Dot Matrix — crisp 5x7 LED pixel grid with soft OLED bloom */
+.dot-matrix-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dot-matrix-svg {
+  width: clamp(16rem, min(72dvh, 52vw), 31rem);
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--clock-hr-2, #7dd3fc) 45%, transparent))
+          drop-shadow(0 8px 24px rgba(0, 0, 0, 0.92));
+}
+
 @media (orientation: portrait) {
-  .clock-time {
+  .clock-time,
+  .clock-shell[data-style='ultra-light'] .clock-time,
+  .clock-shell[data-style='editorial'] .clock-time {
     font-size: clamp(3.6rem, min(15dvh, 24vw), 7.5rem);
   }
 
-  .clock-date-pill {
+  .clock-shell[data-style='float'] .clock-date-pill {
     top: -1.65rem;
     right: 50%;
     transform: translateX(50%);
+  }
+
+  .dot-matrix-svg {
+    width: clamp(12.5rem, 60vw, 20rem);
   }
 }

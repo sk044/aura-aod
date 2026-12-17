@@ -1,8 +1,14 @@
 import type { AudioSourceMode } from '../audio/audioEngine';
-import type { AppPreferences, MoodMode, VisualizerMode } from '../state/preferences';
+import type {
+  AppPreferences,
+  ClockStyle,
+  MoodMode,
+  VisualizerMode,
+} from '../state/preferences';
 
 export interface HudCallbacks {
   onSelectVisualizer: (mode: VisualizerMode) => void;
+  onCycleClockStyle: () => void;
   onSelectAudio: (mode: AudioSourceMode) => void;
   onChangeSensitivity: (value: number) => void;
   onCycleMood: () => void;
@@ -23,6 +29,25 @@ export interface HudOptions {
 const AUTO_HIDE_MS = 4000;
 const TOAST_MS = 4000;
 
+const VISUALIZER_ORDER: readonly VisualizerMode[] = [
+  'border-grain',
+  'liquid-vortex',
+  'radial-prism',
+  'particle-storm',
+  'singularity',
+  'tesla-arc',
+  'cymatics',
+  'horizon',
+];
+
+const CLOCK_STYLE_LABELS: Record<ClockStyle, string> = {
+  float: 'Float',
+  'ultra-light': 'Light',
+  editorial: 'Editorial',
+  'swiss-analog': 'Analog',
+  'dot-matrix': 'Matrix',
+};
+
 const MOOD_LABELS: Record<MoodMode, string> = {
   auto: 'Auto',
   cyber: 'Cyber',
@@ -35,12 +60,14 @@ export class HudController {
   private readonly container: HTMLElement;
   private readonly tapTarget: HTMLElement;
   private readonly callbacks: HudCallbacks;
+  private readonly canFullscreen: boolean;
 
   private readonly rootEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private readonly onboardingEl: HTMLDivElement;
   private readonly pillEl: HTMLDivElement;
   private readonly sensInput: HTMLInputElement;
+  private readonly clockStyleBtn: HTMLButtonElement;
   private readonly moodBtn: HTMLButtonElement;
   private readonly brightBtn: HTMLButtonElement;
   private readonly clockBtn: HTMLButtonElement;
@@ -60,8 +87,10 @@ export class HudController {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+
     if (e.key === 'h' || e.key === 'H' || e.key === ' ') {
       if (e.key === ' ') e.preventDefault();
       if (this.hudVisible) {
@@ -69,6 +98,30 @@ export class HudController {
       } else {
         this.showHud();
       }
+      return;
+    }
+
+    if (e.key >= '1' && e.key <= '8') {
+      const idx = Number(e.key) - 1;
+      const mode = VISUALIZER_ORDER[idx];
+      if (mode) {
+        this.callbacks.onSelectVisualizer(mode);
+      }
+      return;
+    }
+
+    if (e.key === 'c' || e.key === 'C') {
+      this.callbacks.onCycleClockStyle();
+      return;
+    }
+
+    if (e.key === 'm' || e.key === 'M') {
+      this.callbacks.onCycleMood();
+      return;
+    }
+
+    if ((e.key === 'f' || e.key === 'F') && this.canFullscreen) {
+      this.callbacks.onToggleFullscreen();
     }
   };
 
@@ -76,6 +129,7 @@ export class HudController {
     this.container = options.container;
     this.tapTarget = options.tapTarget;
     this.callbacks = options.callbacks;
+    this.canFullscreen = options.canFullscreen;
 
     this.rootEl = document.createElement('div');
     this.rootEl.className = 'hud-layer';
@@ -97,34 +151,45 @@ export class HudController {
     this.pillEl = document.createElement('div');
     this.pillEl.className = 'hud-pill';
     this.pillEl.innerHTML = `
-      <div class="hud-group" role="group" aria-label="Visualizer">
+      <div class="hud-row hud-row-viz" role="group" aria-label="Visualizer">
         <button type="button" class="hud-btn" data-viz="border-grain">Border</button>
         <button type="button" class="hud-btn" data-viz="liquid-vortex">Vortex</button>
         <button type="button" class="hud-btn" data-viz="radial-prism">Prism</button>
         <button type="button" class="hud-btn" data-viz="particle-storm">Storm</button>
+        <button type="button" class="hud-btn" data-viz="singularity">Singularity</button>
+        <button type="button" class="hud-btn" data-viz="tesla-arc">Tesla</button>
+        <button type="button" class="hud-btn" data-viz="cymatics">Cymatics</button>
+        <button type="button" class="hud-btn" data-viz="horizon">Horizon</button>
       </div>
-      <div class="hud-divider"></div>
-      <div class="hud-group" role="group" aria-label="Audio Source">
-        <span class="hud-live-dot" aria-hidden="true"></span>
-        <button type="button" class="hud-btn" data-audio="mic">Mic</button>
-        ${options.canTabAudio ? '<button type="button" class="hud-btn" data-audio="tab">Tab</button>' : ''}
-        <button type="button" class="hud-btn" data-audio="idle">Idle</button>
-      </div>
-      <div class="hud-divider"></div>
-      <label class="hud-slider-wrap" title="Audio Sensitivity">
-        <span class="hud-mini-label">Gain</span>
-        <input type="range" class="hud-slider" min="0.3" max="2.5" step="0.05" value="${options.initialPrefs.sensitivity}" aria-label="Audio sensitivity" />
-      </label>
-      <div class="hud-divider"></div>
-      <div class="hud-group">
-        <button type="button" class="hud-btn" data-action="mood" title="Color mood"></button>
-        <button type="button" class="hud-btn" data-action="brightness" title="Brightness"></button>
-        <button type="button" class="hud-btn" data-action="clock-format" title="Clock format"></button>
-        ${options.canFullscreen ? '<button type="button" class="hud-btn" data-action="fullscreen" title="Fullscreen">Full</button>' : ''}
+      <div class="hud-row hud-row-controls">
+        <div class="hud-group" role="group" aria-label="Clock Style">
+          <span class="hud-mini-label">Clock</span>
+          <button type="button" class="hud-btn hud-btn-chip" data-action="clock-style" title="Clock style"></button>
+        </div>
+        <div class="hud-divider"></div>
+        <div class="hud-group" role="group" aria-label="Audio Source">
+          <span class="hud-live-dot" aria-hidden="true"></span>
+          <button type="button" class="hud-btn" data-audio="mic">Mic</button>
+          ${options.canTabAudio ? '<button type="button" class="hud-btn" data-audio="tab">Tab</button>' : ''}
+          <button type="button" class="hud-btn" data-audio="idle">Idle</button>
+        </div>
+        <div class="hud-divider"></div>
+        <label class="hud-slider-wrap" title="Audio Sensitivity">
+          <span class="hud-mini-label">Gain</span>
+          <input type="range" class="hud-slider" min="0.3" max="2.5" step="0.05" value="${options.initialPrefs.sensitivity}" aria-label="Audio sensitivity" />
+        </label>
+        <div class="hud-divider"></div>
+        <div class="hud-group">
+          <button type="button" class="hud-btn" data-action="mood" title="Color mood"></button>
+          <button type="button" class="hud-btn" data-action="brightness" title="Brightness"></button>
+          <button type="button" class="hud-btn" data-action="clock-format" title="Clock format"></button>
+          ${options.canFullscreen ? '<button type="button" class="hud-btn" data-action="fullscreen" title="Fullscreen">Full</button>' : ''}
+        </div>
       </div>
     `;
 
     this.sensInput = this.pillEl.querySelector('.hud-slider') as HTMLInputElement;
+    this.clockStyleBtn = this.pillEl.querySelector('[data-action="clock-style"]') as HTMLButtonElement;
     this.moodBtn = this.pillEl.querySelector('[data-action="mood"]') as HTMLButtonElement;
     this.brightBtn = this.pillEl.querySelector('[data-action="brightness"]') as HTMLButtonElement;
     this.clockBtn = this.pillEl.querySelector('[data-action="clock-format"]') as HTMLButtonElement;
@@ -188,6 +253,7 @@ export class HudController {
       }
     });
 
+    this.clockStyleBtn.addEventListener('click', () => this.callbacks.onCycleClockStyle());
     this.moodBtn.addEventListener('click', () => this.callbacks.onCycleMood());
     this.brightBtn.addEventListener('click', () => this.callbacks.onCycleBrightness());
     this.clockBtn.addEventListener('click', () => this.callbacks.onToggleClockFormat());
@@ -214,9 +280,21 @@ export class HudController {
       btn.classList.toggle('is-active', btn.dataset.viz === prefs.visualizer);
     });
     this.sensInput.value = String(prefs.sensitivity);
-    this.moodBtn.textContent = MOOD_LABELS[prefs.mood] ?? 'Auto';
-    this.brightBtn.textContent = `${Math.round(prefs.brightness * 100)}%`;
+
+    const styleLabel = CLOCK_STYLE_LABELS[prefs.clockStyle] ?? 'Float';
+    this.clockStyleBtn.textContent = styleLabel;
+    this.clockStyleBtn.setAttribute('aria-label', `Clock style: ${styleLabel}`);
+
+    const moodLabel = MOOD_LABELS[prefs.mood] ?? 'Auto';
+    this.moodBtn.textContent = moodLabel;
+    this.moodBtn.setAttribute('aria-label', `Color mood: ${moodLabel}`);
+
+    const brightLabel = `${Math.round(prefs.brightness * 100)}%`;
+    this.brightBtn.textContent = brightLabel;
+    this.brightBtn.setAttribute('aria-label', `Brightness: ${brightLabel}`);
+
     this.clockBtn.textContent = prefs.clockFormat;
+    this.clockBtn.setAttribute('aria-label', `Clock format: ${prefs.clockFormat}`);
   }
 
   setAudioMode(mode: AudioSourceMode): void {
