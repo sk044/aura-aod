@@ -1,11 +1,15 @@
 import type { RgbTuple } from '../audio/mood';
 import { AUDIO_TEXTURE_WIDTH, type AudioMetrics } from '../audio/signal';
-import type { BrightnessLevel, VisualizerMode } from '../state/preferences';
+import type { BrightnessLevel, ClockStyle, VisualizerMode } from '../state/preferences';
 import { BORDER_GRAIN_FRAG } from '../shaders/borderGrainFrag';
+import { CYMATICS_FRAG } from '../shaders/cymaticsFrag';
 import { FULLSCREEN_VERT } from '../shaders/fullscreenVert';
+import { HORIZON_FRAG } from '../shaders/horizonFrag';
 import { FEEDBACK_BLIT_FRAG, LIQUID_VORTEX_FRAG } from '../shaders/liquidVortexFrag';
 import { PARTICLE_STORM_FRAG } from '../shaders/particleStormFrag';
 import { RADIAL_PRISM_FRAG } from '../shaders/radialPrismFrag';
+import { SINGULARITY_FRAG } from '../shaders/singularityFrag';
+import { TESLA_ARC_FRAG } from '../shaders/teslaArcFrag';
 import {
   attachContextRecovery,
   computeViewportGeometry,
@@ -28,6 +32,7 @@ export interface VisualizerRendererOptions {
   canvas: HTMLCanvasElement;
   initialMode: VisualizerMode;
   initialBrightness: BrightnessLevel;
+  initialClockStyle?: ClockStyle;
   onContextLost?: () => void;
   onContextRestored?: () => void;
 }
@@ -80,6 +85,10 @@ export class VisualizerRenderer {
     'liquid-vortex': null,
     'radial-prism': null,
     'particle-storm': null,
+    singularity: null,
+    'tesla-arc': null,
+    cymatics: null,
+    horizon: null,
   };
   private locs: Partial<Record<VisualizerMode, CommonLocs>> = {};
   private blitProg: WebGLProgram | null = null;
@@ -88,6 +97,10 @@ export class VisualizerRenderer {
   private pingPong: [PingPongFbo, PingPongFbo] | null = null;
   private readIdx = 0;
 
+  private cssWidth: number;
+  private cssHeight: number;
+  private rawDpr: number;
+  private clockStyle: ClockStyle;
   private geometry: ViewportGeometry;
   private transition: ModeTransitionState;
   private phases: AnimationPhases = createAnimationPhases();
@@ -124,10 +137,15 @@ export class VisualizerRenderer {
     this.gl = gl;
     this.transition = createTransitionState(options.initialMode);
     this.brightness = options.initialBrightness;
+    this.clockStyle = options.initialClockStyle ?? 'float';
+    this.cssWidth = this.canvas.clientWidth || window.innerWidth || 915;
+    this.cssHeight = this.canvas.clientHeight || window.innerHeight || 412;
+    this.rawDpr = window.devicePixelRatio || 1;
     this.geometry = computeViewportGeometry(
-      this.canvas.clientWidth || window.innerWidth || 915,
-      this.canvas.clientHeight || window.innerHeight || 412,
-      window.devicePixelRatio || 1,
+      this.cssWidth,
+      this.cssHeight,
+      this.rawDpr,
+      this.clockStyle,
     );
 
     this.initResources();
@@ -196,6 +214,10 @@ export class VisualizerRenderer {
     this.programs['liquid-vortex'] = linkProgram(gl, FULLSCREEN_VERT, LIQUID_VORTEX_FRAG);
     this.programs['radial-prism'] = linkProgram(gl, FULLSCREEN_VERT, RADIAL_PRISM_FRAG);
     this.programs['particle-storm'] = linkProgram(gl, FULLSCREEN_VERT, PARTICLE_STORM_FRAG);
+    this.programs.singularity = linkProgram(gl, FULLSCREEN_VERT, SINGULARITY_FRAG);
+    this.programs['tesla-arc'] = linkProgram(gl, FULLSCREEN_VERT, TESLA_ARC_FRAG);
+    this.programs.cymatics = linkProgram(gl, FULLSCREEN_VERT, CYMATICS_FRAG);
+    this.programs.horizon = linkProgram(gl, FULLSCREEN_VERT, HORIZON_FRAG);
     this.blitProg = linkProgram(gl, FULLSCREEN_VERT, FEEDBACK_BLIT_FRAG);
 
     for (const mode of Object.keys(this.programs) as VisualizerMode[]) {
@@ -341,8 +363,22 @@ export class VisualizerRenderer {
     this.brightness = brightness;
   }
 
+  setClockStyle(clockStyle: ClockStyle): void {
+    if (clockStyle === this.clockStyle) return;
+    this.clockStyle = clockStyle;
+    this.geometry = computeViewportGeometry(
+      this.cssWidth,
+      this.cssHeight,
+      this.rawDpr,
+      this.clockStyle,
+    );
+  }
+
   resize(cssWidth: number, cssHeight: number, rawDpr = window.devicePixelRatio || 1): void {
-    const next = computeViewportGeometry(cssWidth, cssHeight, rawDpr);
+    this.cssWidth = cssWidth;
+    this.cssHeight = cssHeight;
+    this.rawDpr = rawDpr;
+    const next = computeViewportGeometry(cssWidth, cssHeight, rawDpr, this.clockStyle);
     const sizeChanged =
       next.pixelWidth !== this.geometry.pixelWidth ||
       next.pixelHeight !== this.geometry.pixelHeight;

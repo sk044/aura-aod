@@ -213,6 +213,18 @@ describe('webglUtils', () => {
     const mashed = requestModeChange(crossMid.state, 'border-grain');
     const afterMash = stepModeTransition(mashed, 0.4, 0.35);
     expect(afterMash.weights).toEqual({ 'border-grain': 1 });
+
+    // Direct transitions across all 4 new V3 direct modes never trigger FBO clear; entering feedback from V3 direct clears FBO once
+    let v3st = createTransitionState('singularity');
+    for (const nextMode of ['tesla-arc', 'cymatics', 'horizon'] as const) {
+      v3st = requestModeChange(v3st, nextMode);
+      const mid = stepModeTransition(v3st, 0.175, 0.35);
+      expect(mid.shouldClearFbo).toBe(false);
+      expect(mid.weights[nextMode]).toBeCloseTo(0.5, 2);
+      v3st = stepModeTransition(mid.state, 0.2, 0.35).state;
+    }
+    const toStorm = stepModeTransition(requestModeChange(v3st, 'particle-storm'), 0.1, 0.35);
+    expect(toStorm.shouldClearFbo).toBe(true);
   });
 
   it('tracks up to 4 expanding beat shockwaves and packs 128x2 audio texture rows', () => {
