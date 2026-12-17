@@ -1,3 +1,4 @@
+import type { MoodClockColors } from '../audio/mood';
 import type { BrightnessLevel, ClockFormat } from '../state/preferences';
 import {
   computeBurnInOffset,
@@ -23,6 +24,7 @@ export class ClockView {
   private lastHours = '';
   private lastMinutes = '';
   private lastDatePill = '';
+  private lastMoodKey = '';
 
   constructor(
     container: HTMLElement,
@@ -65,6 +67,18 @@ export class ClockView {
 
   setBrightness(brightness: BrightnessLevel): void {
     this.shell.style.opacity = String(mapClockOpacity(brightness));
+  }
+
+  setMoodPalette(colors: MoodClockColors): void {
+    const key = `${colors.hours.join('|')}#${colors.minutes.join('|')}`;
+    if (key === this.lastMoodKey) return;
+    this.lastMoodKey = key;
+    this.shell.style.setProperty('--clock-hr-1', colors.hours[0]);
+    this.shell.style.setProperty('--clock-hr-2', colors.hours[1]);
+    this.shell.style.setProperty('--clock-hr-3', colors.hours[2]);
+    this.shell.style.setProperty('--clock-min-1', colors.minutes[0]);
+    this.shell.style.setProperty('--clock-min-2', colors.minutes[1]);
+    this.shell.style.setProperty('--clock-min-3', colors.minutes[2]);
   }
 
   update(now: Date, elapsedSeconds: number): void {
