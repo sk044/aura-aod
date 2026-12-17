@@ -1,5 +1,5 @@
 import { AUDIO_TEXTURE_WIDTH } from '../audio/signal';
-import type { VisualizerMode } from '../state/preferences';
+import type { ClockStyle, VisualizerMode } from '../state/preferences';
 
 export interface ViewportGeometry {
   pixelWidth: number;
@@ -14,6 +14,7 @@ export function computeViewportGeometry(
   cssWidth: number,
   cssHeight: number,
   rawDpr: number,
+  clockStyle: ClockStyle = 'float',
 ): ViewportGeometry {
   const safeW = Math.max(1, Number.isFinite(cssWidth) ? cssWidth : 1);
   const safeH = Math.max(1, Number.isFinite(cssHeight) ? cssHeight : 1);
@@ -29,8 +30,16 @@ export function computeViewportGeometry(
   const cornerCss = isPhoneSized ? Math.round(minCss * 0.115) : Math.round(minCss * 0.025);
   const cornerRadiusPx = Math.max(12, Math.round(cornerCss * dpr));
 
-  const sanctuaryRx = isLandscape ? 0.45 : 0.68;
-  const sanctuaryRy = isLandscape ? 0.46 : 0.26;
+  let sanctuaryRx = isLandscape ? 0.45 : 0.68;
+  let sanctuaryRy = isLandscape ? 0.46 : 0.26;
+
+  if (clockStyle === 'swiss-analog') {
+    // True pixel-space circle framing the round analog dial (matches CSS min(52dvh, 64vw, 320px) + breathing rim)
+    const dialDiameterCss = Math.min(safeH * 0.52, safeW * 0.64, 320);
+    const radiusCss = dialDiameterCss * 0.5 * 1.12;
+    sanctuaryRx = Math.min(0.86, radiusCss / (safeW * 0.5));
+    sanctuaryRy = Math.min(0.86, radiusCss / (safeH * 0.5));
+  }
 
   return {
     pixelWidth,

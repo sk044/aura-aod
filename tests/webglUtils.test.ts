@@ -35,6 +35,19 @@ describe('webglUtils', () => {
     const desktop = computeViewportGeometry(1920, 1080, 1.0);
     expect(desktop.dpr).toBe(1);
     expect(desktop.cornerRadiusPx).toBeLessThan(pixelLand.cornerRadiusPx);
+
+    // Swiss Analog dial requires a pixel-space circle sanctuary in both landscape and portrait
+    const analogLand = computeViewportGeometry(915, 412, 3.0, 'swiss-analog');
+    const rxPxLand = analogLand.sanctuaryRx * analogLand.pixelWidth;
+    const ryPxLand = analogLand.sanctuaryRy * analogLand.pixelHeight;
+    expect(Math.abs(rxPxLand - ryPxLand) / ryPxLand).toBeLessThan(0.05);
+    expect(analogLand.sanctuaryRx).toBeLessThan(pixelLand.sanctuaryRx);
+
+    const analogPort = computeViewportGeometry(412, 915, 3.0, 'swiss-analog');
+    const rxPxPort = analogPort.sanctuaryRx * analogPort.pixelWidth;
+    const ryPxPort = analogPort.sanctuaryRy * analogPort.pixelHeight;
+    expect(Math.abs(rxPxPort - ryPxPort) / ryPxPort).toBeLessThan(0.05);
+    expect(analogPort.sanctuaryRx).toBeGreaterThanOrEqual(0.66);
   });
 
   it('advances 350ms cross-fade smoothly and clamps cleanly at 0 and 1', () => {
