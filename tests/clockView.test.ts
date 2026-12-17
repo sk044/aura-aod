@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { sampleMoodPalette } from '../src/audio/mood';
 import { ClockView } from '../src/clock/clockView';
 
 describe('ClockView', () => {
@@ -20,6 +21,11 @@ describe('ClockView', () => {
 
     view.setBrightness(0.35);
     expect(parseFloat(shell.style.opacity)).toBeLessThan(0.7);
+
+    const solarClock = sampleMoodPalette(1).clock;
+    view.setMoodPalette(solarClock);
+    expect(shell.style.getPropertyValue('--clock-hr-1')).toBe(solarClock.hours[0]);
+    expect(shell.style.getPropertyValue('--clock-min-1')).toBe(solarClock.minutes[0]);
 
     view.dispose();
   });

@@ -1,14 +1,26 @@
-import type { AudioMetrics } from '../audio/signal';
+import type { RgbTuple } from '../audio/mood';
+import { AUDIO_TEXTURE_WIDTH, type AudioMetrics } from '../audio/signal';
 import type { BrightnessLevel, VisualizerMode } from '../state/preferences';
 import { BORDER_GRAIN_FRAG } from '../shaders/borderGrainFrag';
-import { FERROFLUID_BLIT_FRAG, FERROFLUID_TRAIL_FRAG } from '../shaders/ferrofluidFrag';
 import { FULLSCREEN_VERT } from '../shaders/fullscreenVert';
+import { FEEDBACK_BLIT_FRAG, LIQUID_VORTEX_FRAG } from '../shaders/liquidVortexFrag';
+import { PARTICLE_STORM_FRAG } from '../shaders/particleStormFrag';
+import { RADIAL_PRISM_FRAG } from '../shaders/radialPrismFrag';
 import {
-  advanceCrossFade,
   attachContextRecovery,
   computeViewportGeometry,
+  createAnimationPhases,
+  createTransitionState,
+  isFeedbackMode,
   linkProgram,
+  packAudioTextureData,
+  requestModeChange,
   runContextRestore,
+  ShockwaveTracker,
+  stepAnimationPhases,
+  stepModeTransition,
+  type AnimationPhases,
+  type ModeTransitionState,
   type ViewportGeometry,
 } from './webglUtils';
 
@@ -25,32 +37,29 @@ interface PingPongFbo {
   tex: WebGLTexture;
 }
 
-interface BorderUniforms {
+interface CommonLocs {
+  uAudioTex: WebGLUniformLocation | null;
+  uPalette: WebGLUniformLocation | null;
   uResolution: WebGLUniformLocation | null;
+  uSanctuary: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
+  uFlowTime: WebGLUniformLocation | null;
+  uSwirlPhase: WebGLUniformLocation | null;
+  uDt: WebGLUniformLocation | null;
   uBass: WebGLUniformLocation | null;
   uMid: WebGLUniformLocation | null;
   uTreble: WebGLUniformLocation | null;
   uEnergy: WebGLUniformLocation | null;
+  uBeatPulse: WebGLUniformLocation | null;
+  uBeatCount: WebGLUniformLocation | null;
   uCornerRadius: WebGLUniformLocation | null;
-  uSanctuary: WebGLUniformLocation | null;
+  uShockwaves: WebGLUniformLocation | null;
+  uPrevTex: WebGLUniformLocation | null;
   uBrightness: WebGLUniformLocation | null;
   uOpacity: WebGLUniformLocation | null;
 }
 
-interface FerroUniforms {
-  uPrevTex: WebGLUniformLocation | null;
-  uResolution: WebGLUniformLocation | null;
-  uSanctuary: WebGLUniformLocation | null;
-  uTime: WebGLUniformLocation | null;
-  uBass: WebGLUniformLocation | null;
-  uMid: WebGLUniformLocation | null;
-  uTreble: WebGLUniformLocation | null;
-  uEnergy: WebGLUniformLocation | null;
-  uBeatFlux: WebGLUniformLocation | null;
-}
-
-interface BlitUniforms {
+interface BlitLocs {
   uTex: WebGLUniformLocation | null;
   uBrightness: WebGLUniformLocation | null;
   uOpacity: WebGLUniformLocation | null;
@@ -62,19 +71,27 @@ export class VisualizerRenderer {
   private readonly canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
   private vao: WebGLVertexArrayObject | null = null;
-  private borderProg: WebGLProgram | null = null;
-  private ferroProg: WebGLProgram | null = null;
+  private audioTex: WebGLTexture | null = null;
+  private readonly audioTexData = new Uint8Array(AUDIO_TEXTURE_WIDTH * 2);
+  private readonly paletteFlat = new Float32Array(12);
+
+  private programs: Record<VisualizerMode, WebGLProgram | null> = {
+    'border-grain': null,
+    'liquid-vortex': null,
+    'radial-prism': null,
+    'particle-storm': null,
+  };
+  private locs: Partial<Record<VisualizerMode, CommonLocs>> = {};
   private blitProg: WebGLProgram | null = null;
-  private borderLocs!: BorderUniforms;
-  private ferroLocs!: FerroUniforms;
-  private blitLocs!: BlitUniforms;
+  private blitLocs!: BlitLocs;
 
   private pingPong: [PingPongFbo, PingPongFbo] | null = null;
   private readIdx = 0;
 
   private geometry: ViewportGeometry;
-  private targetMix: number;
-  private currentMix: number;
+  private transition: ModeTransitionState;
+  private phases: AnimationPhases = createAnimationPhases();
+  private readonly shockwaves = new ShockwaveTracker();
   private brightness: BrightnessLevel;
   private contextLost = false;
   private detachRecovery: () => void;
@@ -105,8 +122,7 @@ export class VisualizerRenderer {
       throw new Error('WebGL2 context is unavailable.');
     }
     this.gl = gl;
-    this.targetMix = options.initialMode === 'ferrofluid' ? 1 : 0;
-    this.currentMix = this.targetMix;
+    this.transition = createTransitionState(options.initialMode);
     this.brightness = options.initialBrightness;
     this.geometry = computeViewportGeometry(
       this.canvas.clientWidth || window.innerWidth || 915,
@@ -147,43 +163,80 @@ export class VisualizerRenderer {
     );
   }
 
+  private collectLocs(program: WebGLProgram): CommonLocs {
+    const gl = this.gl;
+    return {
+      uAudioTex: gl.getUniformLocation(program, 'uAudioTex'),
+      uPalette: gl.getUniformLocation(program, 'uPalette'),
+      uResolution: gl.getUniformLocation(program, 'uResolution'),
+      uSanctuary: gl.getUniformLocation(program, 'uSanctuary'),
+      uTime: gl.getUniformLocation(program, 'uTime'),
+      uFlowTime: gl.getUniformLocation(program, 'uFlowTime'),
+      uSwirlPhase: gl.getUniformLocation(program, 'uSwirlPhase'),
+      uDt: gl.getUniformLocation(program, 'uDt'),
+      uBass: gl.getUniformLocation(program, 'uBass'),
+      uMid: gl.getUniformLocation(program, 'uMid'),
+      uTreble: gl.getUniformLocation(program, 'uTreble'),
+      uEnergy: gl.getUniformLocation(program, 'uEnergy'),
+      uBeatPulse: gl.getUniformLocation(program, 'uBeatPulse'),
+      uBeatCount: gl.getUniformLocation(program, 'uBeatCount'),
+      uCornerRadius: gl.getUniformLocation(program, 'uCornerRadius'),
+      uShockwaves: gl.getUniformLocation(program, 'uShockwaves'),
+      uPrevTex: gl.getUniformLocation(program, 'uPrevTex'),
+      uBrightness: gl.getUniformLocation(program, 'uBrightness'),
+      uOpacity: gl.getUniformLocation(program, 'uOpacity'),
+    };
+  }
+
   private initResources(): void {
     const gl = this.gl;
     this.vao = gl.createVertexArray();
-    this.borderProg = linkProgram(gl, FULLSCREEN_VERT, BORDER_GRAIN_FRAG);
-    this.ferroProg = linkProgram(gl, FULLSCREEN_VERT, FERROFLUID_TRAIL_FRAG);
-    this.blitProg = linkProgram(gl, FULLSCREEN_VERT, FERROFLUID_BLIT_FRAG);
 
-    this.borderLocs = {
-      uResolution: gl.getUniformLocation(this.borderProg, 'uResolution'),
-      uTime: gl.getUniformLocation(this.borderProg, 'uTime'),
-      uBass: gl.getUniformLocation(this.borderProg, 'uBass'),
-      uMid: gl.getUniformLocation(this.borderProg, 'uMid'),
-      uTreble: gl.getUniformLocation(this.borderProg, 'uTreble'),
-      uEnergy: gl.getUniformLocation(this.borderProg, 'uEnergy'),
-      uCornerRadius: gl.getUniformLocation(this.borderProg, 'uCornerRadius'),
-      uSanctuary: gl.getUniformLocation(this.borderProg, 'uSanctuary'),
-      uBrightness: gl.getUniformLocation(this.borderProg, 'uBrightness'),
-      uOpacity: gl.getUniformLocation(this.borderProg, 'uOpacity'),
-    };
+    this.programs['border-grain'] = linkProgram(gl, FULLSCREEN_VERT, BORDER_GRAIN_FRAG);
+    this.programs['liquid-vortex'] = linkProgram(gl, FULLSCREEN_VERT, LIQUID_VORTEX_FRAG);
+    this.programs['radial-prism'] = linkProgram(gl, FULLSCREEN_VERT, RADIAL_PRISM_FRAG);
+    this.programs['particle-storm'] = linkProgram(gl, FULLSCREEN_VERT, PARTICLE_STORM_FRAG);
+    this.blitProg = linkProgram(gl, FULLSCREEN_VERT, FEEDBACK_BLIT_FRAG);
 
-    this.ferroLocs = {
-      uPrevTex: gl.getUniformLocation(this.ferroProg, 'uPrevTex'),
-      uResolution: gl.getUniformLocation(this.ferroProg, 'uResolution'),
-      uSanctuary: gl.getUniformLocation(this.ferroProg, 'uSanctuary'),
-      uTime: gl.getUniformLocation(this.ferroProg, 'uTime'),
-      uBass: gl.getUniformLocation(this.ferroProg, 'uBass'),
-      uMid: gl.getUniformLocation(this.ferroProg, 'uMid'),
-      uTreble: gl.getUniformLocation(this.ferroProg, 'uTreble'),
-      uEnergy: gl.getUniformLocation(this.ferroProg, 'uEnergy'),
-      uBeatFlux: gl.getUniformLocation(this.ferroProg, 'uBeatFlux'),
-    };
+    for (const mode of Object.keys(this.programs) as VisualizerMode[]) {
+      const prog = this.programs[mode];
+      if (prog) {
+        this.locs[mode] = this.collectLocs(prog);
+      }
+    }
 
     this.blitLocs = {
       uTex: gl.getUniformLocation(this.blitProg, 'uTex'),
       uBrightness: gl.getUniformLocation(this.blitProg, 'uBrightness'),
       uOpacity: gl.getUniformLocation(this.blitProg, 'uOpacity'),
     };
+
+    // Allocate 128x2 R8 audio texture (Row 0 = log-FFT, Row 1 = PCM waveform)
+    this.audioTex = gl.createTexture();
+    if (!this.audioTex) {
+      throw new Error('Failed to allocate audio texture.');
+    }
+    this.audioTexData.fill(0, 0, AUDIO_TEXTURE_WIDTH);
+    this.audioTexData.fill(128, AUDIO_TEXTURE_WIDTH, AUDIO_TEXTURE_WIDTH * 2);
+
+    gl.bindTexture(gl.TEXTURE_2D, this.audioTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.R8,
+      AUDIO_TEXTURE_WIDTH,
+      2,
+      0,
+      gl.RED,
+      gl.UNSIGNED_BYTE,
+      this.audioTexData,
+    );
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   private destroyPingPong(): void {
@@ -201,7 +254,7 @@ export class VisualizerRenderer {
     const tex = gl.createTexture();
     const fb = gl.createFramebuffer();
     if (!tex || !fb) {
-      throw new Error('Failed to allocate Ferrofluid ping-pong FBO.');
+      throw new Error('Failed to allocate ping-pong FBO.');
     }
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -220,6 +273,19 @@ export class VisualizerRenderer {
     return { fb, tex };
   }
 
+  private clearPingPong(): void {
+    if (!this.pingPong) return;
+    const gl = this.gl;
+    const { pixelWidth, pixelHeight } = this.geometry;
+    gl.viewport(0, 0, pixelWidth, pixelHeight);
+    gl.clearColor(0, 0, 0, 1);
+    for (const pair of this.pingPong) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, pair.fb);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
   private rebuildPingPong(): void {
     this.destroyPingPong();
     const { pixelWidth, pixelHeight } = this.geometry;
@@ -235,8 +301,40 @@ export class VisualizerRenderer {
     this.canvas.height = this.geometry.pixelHeight;
   }
 
+  private bindCommonUniforms(
+    loc: CommonLocs,
+    timeSeconds: number,
+    dtSeconds: number,
+    audio: AudioMetrics,
+    shockwaves: [number, number, number, number],
+    opacity: number,
+  ): void {
+    const gl = this.gl;
+    const { pixelWidth, pixelHeight, cornerRadiusPx, sanctuaryRx, sanctuaryRy } = this.geometry;
+    if (loc.uAudioTex) gl.uniform1i(loc.uAudioTex, 1);
+    if (loc.uPalette) gl.uniform3fv(loc.uPalette, this.paletteFlat);
+    if (loc.uResolution) gl.uniform2f(loc.uResolution, pixelWidth, pixelHeight);
+    if (loc.uSanctuary) gl.uniform2f(loc.uSanctuary, sanctuaryRx, sanctuaryRy);
+    if (loc.uTime) gl.uniform1f(loc.uTime, timeSeconds);
+    if (loc.uFlowTime) gl.uniform1f(loc.uFlowTime, this.phases.flowTime);
+    if (loc.uSwirlPhase) gl.uniform1f(loc.uSwirlPhase, this.phases.swirlPhase);
+    if (loc.uDt) gl.uniform1f(loc.uDt, dtSeconds);
+    if (loc.uBass) gl.uniform1f(loc.uBass, audio.bass);
+    if (loc.uMid) gl.uniform1f(loc.uMid, audio.mid);
+    if (loc.uTreble) gl.uniform1f(loc.uTreble, audio.treble);
+    if (loc.uEnergy) gl.uniform1f(loc.uEnergy, audio.energy);
+    if (loc.uBeatPulse) gl.uniform1f(loc.uBeatPulse, audio.beatPulse);
+    if (loc.uBeatCount) gl.uniform1f(loc.uBeatCount, audio.beatCount);
+    if (loc.uCornerRadius) gl.uniform1f(loc.uCornerRadius, cornerRadiusPx);
+    if (loc.uShockwaves) {
+      gl.uniform4f(loc.uShockwaves, shockwaves[0], shockwaves[1], shockwaves[2], shockwaves[3]);
+    }
+    if (loc.uBrightness) gl.uniform1f(loc.uBrightness, this.brightness);
+    if (loc.uOpacity) gl.uniform1f(loc.uOpacity, opacity);
+  }
+
   setMode(mode: VisualizerMode): void {
-    this.targetMix = mode === 'ferrofluid' ? 1 : 0;
+    this.transition = requestModeChange(this.transition, mode);
   }
 
   setBrightness(brightness: BrightnessLevel): void {
@@ -256,84 +354,128 @@ export class VisualizerRenderer {
     }
   }
 
-  render(timeSeconds: number, dtSeconds: number, audio: AudioMetrics): void {
-    if (this.contextLost || !this.borderProg || !this.ferroProg || !this.blitProg || !this.pingPong) {
+  render(
+    timeSeconds: number,
+    dtSeconds: number,
+    audio: AudioMetrics,
+    palette: [RgbTuple, RgbTuple, RgbTuple, RgbTuple],
+  ): void {
+    if (this.contextLost || !this.blitProg || !this.pingPong || !this.audioTex) {
       return;
     }
 
-    this.currentMix = advanceCrossFade(this.currentMix, this.targetMix, dtSeconds, CROSSFADE_SECONDS);
-    const borderOpacity = 1 - this.currentMix;
-    const ferroOpacity = this.currentMix;
-
     const gl = this.gl;
-    const { pixelWidth, pixelHeight, cornerRadiusPx, sanctuaryRx, sanctuaryRy } = this.geometry;
-    gl.bindVertexArray(this.vao);
+    const { pixelWidth, pixelHeight } = this.geometry;
 
-    // Step 1: Update Ferrofluid trail FBO whenever Ferrofluid is visible
-    if (ferroOpacity > 0.001) {
-      const writeIdx = 1 - this.readIdx;
-      const readFbo = this.pingPong[this.readIdx];
-      const writeFbo = this.pingPong[writeIdx];
+    // Upload live 128x2 log-FFT + PCM waveform texture to TEXTURE1
+    packAudioTextureData(audio.spectrum128, audio.waveform128, this.audioTexData);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.audioTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      AUDIO_TEXTURE_WIDTH,
+      2,
+      gl.RED,
+      gl.UNSIGNED_BYTE,
+      this.audioTexData,
+    );
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, writeFbo.fb);
-      gl.viewport(0, 0, pixelWidth, pixelHeight);
-      gl.disable(gl.BLEND);
-
-      gl.useProgram(this.ferroProg);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, readFbo.tex);
-      gl.uniform1i(this.ferroLocs.uPrevTex, 0);
-      gl.uniform2f(this.ferroLocs.uResolution, pixelWidth, pixelHeight);
-      gl.uniform2f(this.ferroLocs.uSanctuary, sanctuaryRx, sanctuaryRy);
-      gl.uniform1f(this.ferroLocs.uTime, timeSeconds);
-      gl.uniform1f(this.ferroLocs.uBass, audio.bass);
-      gl.uniform1f(this.ferroLocs.uMid, audio.mid);
-      gl.uniform1f(this.ferroLocs.uTreble, audio.treble);
-      gl.uniform1f(this.ferroLocs.uEnergy, audio.energy);
-      gl.uniform1f(this.ferroLocs.uBeatFlux, audio.beatFlux);
-
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      this.readIdx = writeIdx;
+    // Flatten 4-stop mood palette
+    for (let i = 0; i < 4; i++) {
+      this.paletteFlat[i * 3] = palette[i][0];
+      this.paletteFlat[i * 3 + 1] = palette[i][1];
+      this.paletteFlat[i * 3 + 2] = palette[i][2];
     }
 
-    // Step 2: Render active visualizer(s) to screen with pure #000000 clear
+    this.phases = stepAnimationPhases(
+      this.phases,
+      dtSeconds,
+      audio.energy,
+      audio.bass,
+      audio.beatPulse,
+      audio.beatCount,
+    );
+    const shock = this.shockwaves.update(audio.beatCount, dtSeconds);
+    const step = stepModeTransition(this.transition, dtSeconds, CROSSFADE_SECONDS);
+    this.transition = step.state;
+
+    if (step.shouldClearFbo) {
+      this.clearPingPong();
+    }
+
+    gl.bindVertexArray(this.vao);
+
+    // Step 1: Run at most ONE active feedback mode into shared ping-pong FBO
+    const activeModes = (Object.keys(step.weights) as VisualizerMode[]).filter(
+      (m) => (step.weights[m] ?? 0) > 0.001,
+    );
+    let feedbackModeRendered: VisualizerMode | null = null;
+    for (const mode of activeModes) {
+      if (isFeedbackMode(mode)) {
+        const prog = this.programs[mode];
+        const loc = this.locs[mode];
+        if (prog && loc) {
+          const writeIdx = 1 - this.readIdx;
+          const readFbo = this.pingPong[this.readIdx];
+          const writeFbo = this.pingPong[writeIdx];
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, writeFbo.fb);
+          gl.viewport(0, 0, pixelWidth, pixelHeight);
+          gl.disable(gl.BLEND);
+
+          gl.useProgram(prog);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, readFbo.tex);
+          if (loc.uPrevTex) gl.uniform1i(loc.uPrevTex, 0);
+          this.bindCommonUniforms(loc, timeSeconds, dtSeconds, audio, shock, 1);
+
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          this.readIdx = writeIdx;
+          feedbackModeRendered = mode;
+        }
+        break;
+      }
+    }
+
+    // Step 2: Render active visualizers to screen on pure #000000 OLED clear
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, pixelWidth, pixelHeight);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    const blending = borderOpacity > 0.001 && ferroOpacity > 0.001;
-    if (blending) {
+    if (activeModes.length > 1) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
     } else {
       gl.disable(gl.BLEND);
     }
 
-    if (borderOpacity > 0.001) {
-      gl.useProgram(this.borderProg);
-      gl.uniform2f(this.borderLocs.uResolution, pixelWidth, pixelHeight);
-      gl.uniform1f(this.borderLocs.uTime, timeSeconds);
-      gl.uniform1f(this.borderLocs.uBass, audio.bass);
-      gl.uniform1f(this.borderLocs.uMid, audio.mid);
-      gl.uniform1f(this.borderLocs.uTreble, audio.treble);
-      gl.uniform1f(this.borderLocs.uEnergy, audio.energy);
-      gl.uniform1f(this.borderLocs.uCornerRadius, cornerRadiusPx);
-      gl.uniform2f(this.borderLocs.uSanctuary, sanctuaryRx, sanctuaryRy);
-      gl.uniform1f(this.borderLocs.uBrightness, this.brightness);
-      gl.uniform1f(this.borderLocs.uOpacity, borderOpacity);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
+    for (const mode of activeModes) {
+      const weight = step.weights[mode] ?? 0;
+      if (weight <= 0.001) continue;
 
-    if (ferroOpacity > 0.001) {
-      const latest = this.pingPong[this.readIdx];
-      gl.useProgram(this.blitProg);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, latest.tex);
-      gl.uniform1i(this.blitLocs.uTex, 0);
-      gl.uniform1f(this.blitLocs.uBrightness, this.brightness);
-      gl.uniform1f(this.blitLocs.uOpacity, ferroOpacity);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (mode === feedbackModeRendered) {
+        const latest = this.pingPong[this.readIdx];
+        gl.useProgram(this.blitProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, latest.tex);
+        gl.uniform1i(this.blitLocs.uTex, 0);
+        gl.uniform1f(this.blitLocs.uBrightness, this.brightness);
+        gl.uniform1f(this.blitLocs.uOpacity, weight);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      } else if (!isFeedbackMode(mode)) {
+        const prog = this.programs[mode];
+        const loc = this.locs[mode];
+        if (prog && loc) {
+          gl.useProgram(prog);
+          this.bindCommonUniforms(loc, timeSeconds, dtSeconds, audio, shock, weight);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+      }
     }
 
     gl.bindVertexArray(null);
@@ -343,13 +485,16 @@ export class VisualizerRenderer {
     this.detachRecovery();
     this.destroyPingPong();
     const gl = this.gl;
-    if (this.borderProg) gl.deleteProgram(this.borderProg);
-    if (this.ferroProg) gl.deleteProgram(this.ferroProg);
+    for (const mode of Object.keys(this.programs) as VisualizerMode[]) {
+      const prog = this.programs[mode];
+      if (prog) gl.deleteProgram(prog);
+      this.programs[mode] = null;
+    }
     if (this.blitProg) gl.deleteProgram(this.blitProg);
+    if (this.audioTex) gl.deleteTexture(this.audioTex);
     if (this.vao) gl.deleteVertexArray(this.vao);
-    this.borderProg = null;
-    this.ferroProg = null;
     this.blitProg = null;
+    this.audioTex = null;
     this.vao = null;
   }
 }

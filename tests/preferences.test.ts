@@ -6,6 +6,7 @@ import {
   loadPreferences,
   savePreferences,
   nextBrightness,
+  nextMoodMode,
 } from '../src/state/preferences';
 
 describe('preferences', () => {
@@ -26,6 +27,7 @@ describe('preferences', () => {
       }),
     ).toEqual({
       visualizer: 'border-grain',
+      mood: 'auto',
       sensitivity: 2.5,
       brightness: 1,
       clockFormat: '24h',
@@ -37,6 +39,32 @@ describe('preferences', () => {
     });
   });
 
+  it('migrates legacy V1 ferrofluid preference to liquid-vortex and validates mood', () => {
+    expect(
+      sanitizePreferences({
+        visualizer: 'ferrofluid',
+        sensitivity: 1.4,
+        brightness: 0.65,
+        clockFormat: '12h',
+      }),
+    ).toEqual({
+      visualizer: 'liquid-vortex',
+      mood: 'auto',
+      sensitivity: 1.4,
+      brightness: 0.65,
+      clockFormat: '12h',
+    });
+
+    expect(sanitizePreferences({ visualizer: 'radial-prism', mood: 'solar' })).toMatchObject({
+      visualizer: 'radial-prism',
+      mood: 'solar',
+    });
+    expect(sanitizePreferences({ visualizer: 'particle-storm', mood: 'neon-garbage' })).toMatchObject({
+      visualizer: 'particle-storm',
+      mood: 'auto',
+    });
+  });
+
   it('round-trips valid preferences through storage and ignores quota errors on save', () => {
     const map = new Map<string, string>();
     const storage = {
@@ -44,7 +72,8 @@ describe('preferences', () => {
       setItem: (k: string, v: string) => map.set(k, v),
     };
     const custom = {
-      visualizer: 'ferrofluid' as const,
+      visualizer: 'liquid-vortex' as const,
+      mood: 'aurora' as const,
       sensitivity: 1.6,
       brightness: 0.65 as const,
       clockFormat: '12h' as const,
@@ -65,5 +94,13 @@ describe('preferences', () => {
     expect(nextBrightness(1)).toBe(0.65);
     expect(nextBrightness(0.65)).toBe(0.35);
     expect(nextBrightness(0.35)).toBe(1);
+  });
+
+  it('cycles mood through auto -> cyber -> solar -> aurora -> ultraviolet -> auto', () => {
+    expect(nextMoodMode('auto')).toBe('cyber');
+    expect(nextMoodMode('cyber')).toBe('solar');
+    expect(nextMoodMode('solar')).toBe('aurora');
+    expect(nextMoodMode('aurora')).toBe('ultraviolet');
+    expect(nextMoodMode('ultraviolet')).toBe('auto');
   });
 });

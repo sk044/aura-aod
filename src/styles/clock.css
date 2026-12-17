@@ -20,7 +20,12 @@
 }
 
 .clock-hours {
-  background: linear-gradient(155deg, #e0f4ff 0%, #7dd3fc 52%, #60a5fa 100%);
+  background: linear-gradient(
+    155deg,
+    var(--clock-hr-1, #e0f4ff) 0%,
+    var(--clock-hr-2, #7dd3fc) 52%,
+    var(--clock-hr-3, #60a5fa) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -35,7 +40,12 @@
 }
 
 .clock-minutes {
-  background: linear-gradient(155deg, #f3e8ff 0%, #c084fc 52%, #e879f9 100%);
+  background: linear-gradient(
+    155deg,
+    var(--clock-min-1, #f3e8ff) 0%,
+    var(--clock-min-2, #c084fc) 52%,
+    var(--clock-min-3, #e879f9) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;

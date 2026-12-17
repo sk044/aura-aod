@@ -40,4 +40,59 @@ describe('bootstrapApp', () => {
     expect(request).toHaveBeenCalledWith('screen');
     app.dispose();
   });
+
+  it('migrates legacy V1 ferrofluid preference, cycles mood in HUD, persists it, and harmonizes C2 clock CSS variables', () => {
+    const store = new Map<string, string>();
+    store.set(
+      'aura-aod.preferences.v1',
+      JSON.stringify({ visualizer: 'ferrofluid', sensitivity: 1.2, brightness: 1, clockFormat: '24h' }),
+    );
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => {
+        store.clear();
+      },
+    };
+    const origDesc = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', { value: mockStorage, configurable: true });
+
+    try {
+      document.body.innerHTML = `
+        <canvas id="viz-canvas"></canvas>
+        <div id="clock-root"></div>
+        <div id="hud-root"></div>
+        <div id="fallback-root"></div>
+      `;
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+      const app = bootstrapApp(document);
+      const vortexBtn = document.querySelector('[data-viz="liquid-vortex"]') as HTMLButtonElement | null;
+      expect(vortexBtn?.classList.contains('is-active')).toBe(true);
+
+      const moodBtn = document.querySelector('[data-action="mood"]') as HTMLButtonElement | null;
+      expect(moodBtn?.textContent).toBe('Auto');
+      // Auto -> Cyber -> Solar
+      moodBtn?.click();
+      moodBtn?.click();
+      expect(moodBtn?.textContent).toBe('Solar');
+
+      const saved = JSON.parse(store.get('aura-aod.preferences.v1') || '{}');
+      expect(saved.mood).toBe('solar');
+      expect(saved.visualizer).toBe('liquid-vortex');
+
+      const clockWrap = document.querySelector('.clock-wrap') as HTMLElement | null;
+      expect(clockWrap?.style.getPropertyValue('--clock-hr-1')).not.toBe('');
+      app.dispose();
+    } finally {
+      if (origDesc) {
+        Object.defineProperty(window, 'localStorage', origDesc);
+      }
+    }
+  });
 });

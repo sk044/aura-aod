@@ -17,6 +17,7 @@ describe('HudController', () => {
       onSelectVisualizer: vi.fn(),
       onSelectAudio: vi.fn(),
       onChangeSensitivity: vi.fn(),
+      onCycleMood: vi.fn(),
       onCycleBrightness: vi.fn(),
       onToggleClockFormat: vi.fn(),
       onToggleFullscreen: vi.fn(),
@@ -47,16 +48,25 @@ describe('HudController', () => {
     hud.dispose();
   });
 
-  it('routes button interactions, toggles HUD on Space/H, and auto-dismisses toast after 4s', () => {
+  it('routes all 4 visualizer buttons, mood cycle, Space/H toggle, and toast auto-dismiss', () => {
     const { container, callbacks, hud } = setup(true, true);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
     expect(container.querySelector('.hud-pill')?.classList.contains('is-visible')).toBe(true);
 
-    (container.querySelector('[data-viz="ferrofluid"]') as HTMLButtonElement).click();
-    expect(callbacks.onSelectVisualizer).toHaveBeenCalledWith('ferrofluid');
+    for (const mode of ['border-grain', 'liquid-vortex', 'radial-prism', 'particle-storm']) {
+      const btn = container.querySelector(`[data-viz="${mode}"]`) as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      btn!.click();
+      expect(callbacks.onSelectVisualizer).toHaveBeenCalledWith(mode);
+    }
 
-    (container.querySelector('[data-audio="mic"]') as HTMLButtonElement).click();
-    expect(callbacks.onSelectAudio).toHaveBeenCalledWith('mic');
+    const moodBtn = container.querySelector('[data-action="mood"]') as HTMLButtonElement | null;
+    expect(moodBtn?.textContent).toBe('Auto');
+    moodBtn!.click();
+    expect(callbacks.onCycleMood).toHaveBeenCalledTimes(1);
+
+    hud.setPreferences({ ...DEFAULT_PREFERENCES, mood: 'ultraviolet' });
+    expect(moodBtn?.textContent).toBe('UV');
 
     hud.showToast('Microphone permission denied');
     const toast = container.querySelector('.hud-toast')!;
@@ -64,6 +74,18 @@ describe('HudController', () => {
     expect(toast.classList.contains('is-visible')).toBe(true);
     vi.advanceTimersByTime(4000);
     expect(toast.classList.contains('is-visible')).toBe(false);
+    hud.dispose();
+  });
+
+  it('no-ops when clicking the already-active audio source button', () => {
+    const { container, callbacks, hud } = setup(true, true);
+    hud.setAudioMode('mic');
+
+    (container.querySelector('[data-audio="mic"]') as HTMLButtonElement).click();
+    expect(callbacks.onSelectAudio).not.toHaveBeenCalled();
+
+    (container.querySelector('[data-audio="tab"]') as HTMLButtonElement).click();
+    expect(callbacks.onSelectAudio).toHaveBeenCalledWith('tab');
     hud.dispose();
   });
 });

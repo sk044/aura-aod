@@ -4,6 +4,7 @@ import './styles/clock.css';
 import './styles/hud.css';
 
 import { AudioEngine, supportsTabAudioCapture } from './audio/audioEngine';
+import { MoodEngine } from './audio/mood';
 import { ClockView } from './clock/clockView';
 import { HudController } from './hud/hudController';
 import { isStandalonePwa, supportsFullscreen, toggleFullscreen } from './platform/fullscreen';
@@ -12,6 +13,7 @@ import { VisualizerRenderer } from './renderer/visualizerRenderer';
 import {
   loadPreferences,
   nextBrightness,
+  nextMoodMode,
   sanitizePreferences,
   savePreferences,
   type AppPreferences,
@@ -33,6 +35,7 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
 
   let prefs: AppPreferences = loadPreferences();
   const clock = new ClockView(clockRoot, prefs.clockFormat, prefs.brightness);
+  const moodEngine = new MoodEngine(prefs.mood);
   const wakeLock = new WakeLockManager({ doc: rootDoc });
 
   let renderer: VisualizerRenderer | null = null;
@@ -108,6 +111,11 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
         prefs = sanitizePreferences({ ...prefs, sensitivity: value });
         persist();
       },
+      onCycleMood: () => {
+        prefs = sanitizePreferences({ ...prefs, mood: nextMoodMode(prefs.mood) });
+        moodEngine.setMode(prefs.mood);
+        persist();
+      },
       onCycleBrightness: () => {
         prefs = sanitizePreferences({ ...prefs, brightness: nextBrightness(prefs.brightness) });
         renderer?.setBrightness(prefs.brightness);
@@ -156,11 +164,14 @@ export function bootstrapApp(rootDoc: Document = document): AppController {
     lastMs = nowMs;
     const elapsed = (nowMs - startMs) / 1000;
 
+    const metrics = audio.sample(dt, prefs.sensitivity);
+    const mood = moodEngine.update(metrics, dt);
+
+    clock.setMoodPalette(mood.clock);
     clock.update(new Date(), elapsed);
 
     if (renderer && !pausedForContextLoss) {
-      const metrics = audio.sample(dt, prefs.sensitivity);
-      renderer.render(elapsed, dt, metrics);
+      renderer.render(elapsed, dt, metrics, mood.shaderStops);
     }
 
     rafId = window.requestAnimationFrame(tick);

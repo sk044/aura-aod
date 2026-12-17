@@ -35,9 +35,12 @@ function createMockAudioEnv(opts?: { displayAudioTracks?: number; rejectMic?: Er
   const analyser = {
     fftSize: 0,
     smoothingTimeConstant: 0,
-    frequencyBinCount: 512,
+    frequencyBinCount: 1024,
     getByteFrequencyData: vi.fn((arr: Uint8Array): void => {
       arr.fill(0);
+    }),
+    getByteTimeDomainData: vi.fn((arr: Uint8Array): void => {
+      arr.fill(128);
     }),
     connect: vi.fn(),
     disconnect: vi.fn(),
@@ -85,7 +88,7 @@ describe('AudioEngine', () => {
     ).toBe(true);
   });
 
-  it('requests mic with voice DSP disabled and configures analyser 1024 / 0.78', async () => {
+  it('requests mic with voice DSP disabled and configures analyser 2048 / 0.45', async () => {
     const env = createMockAudioEnv();
     const onModeChange = vi.fn();
     const engine = new AudioEngine({ onModeChange }, env.deps as never);
@@ -94,10 +97,14 @@ describe('AudioEngine', () => {
     expect(env.getUserMedia).toHaveBeenCalledWith({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-    expect(env.analyser.fftSize).toBe(1024);
-    expect(env.analyser.smoothingTimeConstant).toBe(0.78);
+    expect(env.analyser.fftSize).toBe(2048);
+    expect(env.analyser.smoothingTimeConstant).toBe(0.45);
     expect(engine.mode).toBe('mic');
     expect(onModeChange).toHaveBeenCalledWith('mic');
+
+    engine.sample(1 / 60, 1.0);
+    expect(env.analyser.getByteFrequencyData).toHaveBeenCalled();
+    expect(env.analyser.getByteTimeDomainData).toHaveBeenCalled();
   });
 
   it('stops all tracks and reports an error when Tab capture has no audio track', async () => {

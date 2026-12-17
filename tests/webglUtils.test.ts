@@ -5,8 +5,18 @@ import {
   compileShader,
   attachContextRecovery,
   runContextRestore,
+  createTransitionState,
+  requestModeChange,
+  stepModeTransition,
+  createAnimationPhases,
+  stepAnimationPhases,
+  ShockwaveTracker,
+  packAudioTextureData,
 } from '../src/renderer/webglUtils';
-import { FERROFLUID_TRAIL_FRAG } from '../src/shaders/ferrofluidFrag';
+import { BORDER_GRAIN_FRAG } from '../src/shaders/borderGrainFrag';
+import { LIQUID_VORTEX_FRAG, FEEDBACK_BLIT_FRAG } from '../src/shaders/liquidVortexFrag';
+import { RADIAL_PRISM_FRAG } from '../src/shaders/radialPrismFrag';
+import { PARTICLE_STORM_FRAG } from '../src/shaders/particleStormFrag';
 
 describe('webglUtils', () => {
   it('caps DPR at 2 and computes rounded corners + sanctuary radii for landscape phone, portrait phone, and desktop', () => {
@@ -67,11 +77,48 @@ describe('webglUtils', () => {
     expect(onRestored).toHaveBeenCalledTimes(1);
   });
 
-  it('uses uSanctuary in FERROFLUID_TRAIL_FRAG and keeps landscape/portrait sanctuary outside clock', () => {
-    expect(FERROFLUID_TRAIL_FRAG).toContain('uniform vec2 uSanctuary;');
-    expect(FERROFLUID_TRAIL_FRAG).toMatch(/uSanctuary/);
+  it('enforces V2 shader contracts (uAudioTex, uPalette[4], uSanctuary, uBeatPulse, 120Hz-safe decay, safe pow, and integrated flow phases)', () => {
+    for (const frag of [BORDER_GRAIN_FRAG, LIQUID_VORTEX_FRAG, RADIAL_PRISM_FRAG, PARTICLE_STORM_FRAG]) {
+      expect(frag).toContain('uniform sampler2D uAudioTex;');
+      expect(frag).toContain('uniform vec3 uPalette[4];');
+      expect(frag).toContain('uniform vec2 uSanctuary;');
+      expect(frag).toContain('uniform float uBeatPulse;');
+      expect(frag).toContain('uniform float uFlowTime;');
+      // Never multiply unbounded uTime directly by live audio metrics or alternating signs
+      expect(frag).not.toMatch(/uTime\s*\*\s*\([^)]*(?:uEnergy|uMid|uBass|uBeatPulse)/);
+      expect(frag).not.toMatch(/uTime\s*\*\s*laneVel/);
+      expect(frag).not.toMatch(/uTime\s*\*\s*\([^)]*\)\s*\*\s*swirlSign/);
+    }
+    // Never pass signed/potentially negative radial delta into GLSL pow(x, 2.0)
+    expect(LIQUID_VORTEX_FRAG).not.toMatch(/pow\(\s*\(r\s*-/);
+    expect(RADIAL_PRISM_FRAG).not.toMatch(/pow\(\s*\(r\s*-/);
+
+    // Feedback shaders must not stack an unscaled per-frame decay factor on top of pow(..., uDt * 60.0)
+    expect(LIQUID_VORTEX_FRAG).not.toContain('prev * 0.92');
+    expect(LIQUID_VORTEX_FRAG).toContain('uniform float uSwirlPhase;');
+    for (const fbFrag of [LIQUID_VORTEX_FRAG, PARTICLE_STORM_FRAG]) {
+      expect(fbFrag).toContain('uniform float uDt;');
+      expect(fbFrag).toMatch(/pow\([^)]*uDt\s*\*\s*60\.0/);
+      expect(fbFrag).toMatch(/1\.0\s*-\s*pow\(1\.0\s*-/);
+    }
+    expect(FEEDBACK_BLIT_FRAG).toContain('uniform float uBrightness;');
     const port = computeViewportGeometry(412, 915, 3);
     expect(port.sanctuaryRx).toBeGreaterThanOrEqual(0.68);
+  });
+
+  it('integrates smooth animation phases continuously without teleporting when audio energy or beat parity changes', () => {
+    let phases = createAnimationPhases();
+    // Simulate 10 minutes (36,000 frames) at 60 Hz
+    for (let i = 0; i < 3600; i++) {
+      phases = stepAnimationPhases(phases, 1 / 60, 0.2, 0.2, 0, 0);
+    }
+    const beforeDrop = phases;
+    // Sudden huge drop + beat parity flip must advance smoothly by O(dt), never jump by hundreds of radians
+    const afterDrop = stepAnimationPhases(beforeDrop, 1 / 60, 1.0, 1.0, 1.0, 1);
+    expect(afterDrop.flowTime - beforeDrop.flowTime).toBeGreaterThan(0);
+    expect(afterDrop.flowTime - beforeDrop.flowTime).toBeLessThan(0.1);
+    expect(afterDrop.swirlPhase - beforeDrop.swirlPhase).toBeLessThan(0); // flipped direction cleanly
+    expect(Math.abs(afterDrop.swirlPhase - beforeDrop.swirlPhase)).toBeLessThan(0.1);
   });
 
   it('swallows restore throw if WebGL context drops again mid-restore via runContextRestore', () => {
@@ -86,5 +133,62 @@ describe('webglUtils', () => {
     );
     expect(ok).toBe(false);
     expect(onRestored).not.toHaveBeenCalled();
+  });
+
+  it('uses 350ms direct overlap for direct<->feedback, 350ms fade-through-black + FBO clear for vortex<->storm, and handles rapid mode mashing', () => {
+    let st = createTransitionState('border-grain');
+    st = requestModeChange(st, 'liquid-vortex');
+    const step1 = stepModeTransition(st, 0.175, 0.35);
+    expect(step1.shouldClearFbo).toBe(true);
+    expect(step1.weights['border-grain']).toBeCloseTo(0.5, 2);
+    expect(step1.weights['liquid-vortex']).toBeCloseTo(0.5, 2);
+
+    const settled = stepModeTransition(step1.state, 0.2, 0.35);
+    expect(settled.weights).toEqual({ 'liquid-vortex': 1 });
+
+    // Direct feedback <-> feedback switch: first half fades out vortex ONLY, midpoint clears FBO, second half fades in storm ONLY
+    const fbReq = requestModeChange(settled.state, 'particle-storm');
+    const halfOut = stepModeTransition(fbReq, 0.0875, 0.35);
+    expect(halfOut.weights['liquid-vortex']).toBeCloseTo(0.5, 2);
+    expect(halfOut.weights['particle-storm']).toBeUndefined();
+    expect(halfOut.shouldClearFbo).toBe(false);
+
+    const crossMid = stepModeTransition(halfOut.state, 0.10, 0.35);
+    expect(crossMid.shouldClearFbo).toBe(true);
+    expect(crossMid.weights['liquid-vortex']).toBeUndefined();
+    expect(crossMid.weights['particle-storm']).toBeGreaterThan(0);
+
+    // Exact midpoint (nextProgress === 0.5) clears FBO once and never runs both feedback modes
+    const exactMid = stepModeTransition(requestModeChange(settled.state, 'particle-storm'), 0.175, 0.35);
+    expect(exactMid.shouldClearFbo).toBe(true);
+    expect(exactMid.weights['liquid-vortex']).toBeUndefined();
+    expect(exactMid.weights['particle-storm']).toBeGreaterThan(0);
+
+    // Reversing vortex -> storm -> vortex before midpoint returns cleanly to vortex without stalling
+    const revStart = requestModeChange(settled.state, 'particle-storm');
+    const revBeforeMid = stepModeTransition(revStart, 0.0875, 0.35);
+    const revBack = requestModeChange(revBeforeMid.state, 'liquid-vortex');
+    const revStep = stepModeTransition(revBack, 0.016, 0.35);
+    expect(revStep.weights).toEqual({ 'liquid-vortex': 1 });
+
+    // Mash to border-grain mid-transition -> finishes cleanly at border-grain = 1 without both feedback modes ever active
+    const mashed = requestModeChange(crossMid.state, 'border-grain');
+    const afterMash = stepModeTransition(mashed, 0.4, 0.35);
+    expect(afterMash.weights).toEqual({ 'border-grain': 1 });
+  });
+
+  it('tracks up to 4 expanding beat shockwaves and packs 128x2 audio texture rows', () => {
+    const sw = new ShockwaveTracker();
+    expect(sw.update(0, 0.016)).toEqual([1, 1, 1, 1]);
+    const afterBeat = sw.update(1, 0.1);
+    expect(afterBeat[0]).toBeGreaterThan(0);
+    expect(afterBeat[0]).toBeLessThan(0.5);
+
+    const spec = new Uint8Array(128).fill(200);
+    const wave = new Uint8Array(128).fill(90);
+    const packed = packAudioTextureData(spec, wave);
+    expect(packed.length).toBe(256);
+    expect(packed[0]).toBe(200);
+    expect(packed[128]).toBe(90);
   });
 });
