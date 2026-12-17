@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   formatClockDisplay,
+  formatLongDate,
+  computeAnalogAngles,
   computeBurnInOffset,
   computeColonOpacity,
 } from '../src/clock/clockMath';
+import { renderDotMatrixSvg } from '../src/clock/dotMatrix';
 
 describe('clockMath', () => {
   it('formats 24h and 12h across midnight, noon, and afternoon without AM/PM', () => {
@@ -50,5 +53,25 @@ describe('clockMath', () => {
       expect(op).toBeGreaterThanOrEqual(0.35);
       expect(op).toBeLessThanOrEqual(0.72);
     }
+  });
+
+  it('computes continuous Swiss Analog hand angles and long date strings', () => {
+    const sample = new Date(2026, 11, 17, 3, 15, 30, 500); // Thu Dec 17, 03:15:30.500
+    const angles = computeAnalogAngles(sample);
+    expect(angles.secondDeg).toBeCloseTo(183, 1);
+    expect(angles.minuteDeg).toBeCloseTo(93.05, 1);
+    expect(angles.hourDeg).toBeCloseTo(97.75, 1);
+    expect(angles.dayOfMonth).toBe('17');
+    expect(formatLongDate(sample)).toBe('THU • DEC 17');
+  });
+
+  it('renders crisp 5x7 dot-matrix SVG with illuminated circular LEDs for digits and date', () => {
+    const svg = renderDotMatrixSvg('09', '41', 'THU 17');
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('<circle');
+    expect(svg).toContain('data-group="hours"');
+    expect(svg).toContain('data-group="minutes"');
+    expect(svg).toContain('data-group="colon"');
+    expect(svg).toContain('data-group="date"');
   });
 });
